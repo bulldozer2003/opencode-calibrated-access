@@ -259,6 +259,23 @@ A blocked decision (judge block, ask floor, or standing user prohibition) carrie
 
 In `"shadow"` mode a deterministic secret-exposure deny is logged and allowed through like any other would-be deny. `catastrophic_delete` and `explicit_user_prohibition` denials stay enforced in every mode.
 
+### Secret redaction
+
+A literal secret in a command has two ways to leak: into the judge provider's context (the command and the recent user messages are sent as judge state) and into the diagnostics JSONL (the `command` field). Before either sink, a deterministic redactor replaces secret-looking **values** with `[REDACTED]`, keeping the key so the action stays legible.
+
+It recognises:
+
+- Secret-named assignments, quoted or not: `export API_KEY=…`, `GITHUB_TOKEN=…`, `PASSWORD="…"`, `TOKEN=$(gh auth token)`.
+- Secret-named CLI flags: `--token=…`, `--api-key=…`.
+- Secret-named headers: `-H "Authorization: Bearer …"`, `-H "X-Api-Key: …"`.
+- Unambiguous token shapes: JWTs (`eyJ….….…`) and vendor-prefixed tokens (`ghp_…`, `xoxb-…`, `AKIA…`, `sk_live_…`, `glpat-…`).
+
+The name test is token-based, not substring: `API_KEY`, `GITHUB_TOKEN`, `AWS_SECRET_ACCESS_KEY`, and `X-Auth-Token` match, while `AUTHOR`, `SSH_AUTH_SOCK`, and `PWD` do not. Redaction is idempotent, and a command with no secret-looking literal is byte-identical to its input.
+
+Decision events carry `"redacted": true` when the command or reason changed on the way to the log, so a calibration pass can tell scrubbed events from clean ones.
+
+**Limits — this is pattern-based, not a vault.** It catches secrets that sit behind a secret-named key, flag, header, or a known token prefix. It does **not** catch a secret that looks like ordinary text and carries no such marker, and it is not a substitute for keeping secrets out of commands in the first place. Redaction only scrubs text on its way to the judge and the log; it never changes a decision, and it never weakens a gate.
+
 ## Configuration
 
 | Option | Default | Description |
