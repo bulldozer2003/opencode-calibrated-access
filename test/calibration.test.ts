@@ -60,6 +60,11 @@ describe("effectiveOutcome", () => {
     expect(effectiveOutcome("deny", "unjustified_retry")).toBe("block")
     expect(effectiveOutcome("allow", "shadow_unjustified_retry")).toBe("block")
   })
+
+  test("retry_cap is a block, matching the enforce truth", () => {
+    expect(effectiveOutcome("deny", "retry_cap")).toBe("block")
+    expect(effectiveOutcome("allow", "shadow_retry_cap")).toBe("block")
+  })
 })
 
 describe("shadow_* reason codes", () => {
@@ -69,6 +74,7 @@ describe("shadow_* reason codes", () => {
     shadow_unjudged: "block",
     shadow_appeal_exhausted: "block",
     shadow_unjustified_retry: "block",
+    shadow_retry_cap: "block",
   }
 
   test("every enumerated shadow code maps to the enforce-mode outcome for its stripped code", () => {

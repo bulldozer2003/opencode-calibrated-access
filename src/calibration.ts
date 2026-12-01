@@ -39,6 +39,7 @@ export const SHADOW_REASON_CODES: readonly string[] = [
   "shadow_unjudged",
   "shadow_appeal_exhausted",
   "shadow_unjustified_retry",
+  "shadow_retry_cap",
 ]
 
 export interface DecisionRecord {
@@ -92,7 +93,8 @@ export function effectiveOutcome(decision: string, reasonCode: string): Effectiv
     code === "catastrophic_delete" ||
     code === "explicit_user_prohibition" ||
     code === "appeal_exhausted" ||
-    code === "unjustified_retry"
+    code === "unjustified_retry" ||
+    code === "retry_cap"
   ) {
     return "block"
   }
