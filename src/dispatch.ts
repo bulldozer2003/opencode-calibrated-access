@@ -14,8 +14,9 @@ const ALWAYS_ENFORCED_POLICY_CODES = new Set(["catastrophic_delete", "explicit_u
 // `permission.replied` aborts an in-flight review so the plugin never replies to
 // an already-settled permission (e.g. the headless auto-reject). That abort is
 // not a disposal: the review should still run to completion and record a
-// `decision` for calibration. Only a real disposal stops the work.
-const SETTLED_ABORT_REASON = "permission resolved"
+// `decision` for calibration. Only a real disposal stops the work. Shared with
+// `reviewer`, which aborts with this reason.
+export const SETTLED_ABORT_REASON = "permission resolved"
 
 function settledAfterReply(signal: AbortSignal): boolean {
   return signal.aborted && signal.reason === SETTLED_ABORT_REASON

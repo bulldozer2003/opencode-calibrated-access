@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync, unlinkSync } from "fs"
-import { reviewAndReply } from "../src/dispatch.ts"
+import { reviewAndReply, SETTLED_ABORT_REASON } from "../src/dispatch.ts"
 import { parseConfig } from "../src/config.ts"
 import { SessionApprovalCache } from "../src/cache.ts"
 import { buildContinuationMessage } from "../src/resume.ts"
@@ -714,7 +714,7 @@ describe("dispatch — headless auto-reject race", () => {
     )
 
     await started
-    controller.abort("permission resolved")
+    controller.abort(SETTLED_ABORT_REASON)
     releaseModel!()
     await review
 
@@ -750,7 +750,7 @@ describe("dispatch — headless auto-reject race", () => {
     const config = parseConfig({ provider: "typesafe", systemOneApiKey: "sk-test", mode: "shadow", diagnosticsPath: path })
     const harness = makeHarness()
     const controller = new AbortController()
-    controller.abort("permission resolved")
+    controller.abort(SETTLED_ABORT_REASON)
 
     await reviewAndReply(
       harness.context,

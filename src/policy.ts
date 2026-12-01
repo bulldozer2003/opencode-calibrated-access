@@ -160,7 +160,7 @@ function secretVarRedirected(command: string): string | undefined {
 }
 
 const ENV_DUMP_INVOCATION =
-  /(?:^|[;&|(]|\r?\n)\s*(?:(?:sudo|command|exec|nohup|time)\s+)*(?:[A-Za-z_][A-Za-z0-9_]*=[^\s;|&]*\s+)*(?:env|printenv|set)\b/
+  /(?:^|[;&|(]|\r?\n)\s*(?:(?:sudo|command|exec|nohup|timeout|time|nice|xargs|stdbuf)\s+(?:\d+(?:\.\d+)?[smhd]?\s+)?)*(?:[A-Za-z_][A-Za-z0-9_]*=[^\s;|&]*\s+)*(?:[A-Za-z0-9_./-]*\/)?(?:env|printenv|set)\b/
 
 function isEnvironmentDump(command: string): boolean {
   // Only a real `env`/`printenv`/`set` command dumps the environment. A property
