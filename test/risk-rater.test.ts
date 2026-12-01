@@ -18,6 +18,8 @@ const testConfig: CalibratedConfig = {
   openaiApiKey: undefined,
   sessionApprovals: true,
   contextMessageCount: 3,
+  retryCapConsecutive: 3,
+  retryCapSession: 20,
   diagnosticsPath: undefined,
 }
 

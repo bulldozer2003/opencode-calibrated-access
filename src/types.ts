@@ -82,6 +82,8 @@ export interface CalibratedConfig {
   openaiApiKey: string | undefined
   sessionApprovals: boolean
   contextMessageCount: number
+  retryCapConsecutive: number
+  retryCapSession: number
   diagnosticsPath: string | undefined
 }
 

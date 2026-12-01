@@ -5,6 +5,8 @@ import { DEFAULT_SIGNAL_THRESHOLDS } from "./matrix.ts"
 const DEFAULT_SYSTEM_ONE_BASE_URL = "https://api.typesafe.ai/v1"
 const DEFAULT_SYSTEM_ONE_MODEL = "jev-latest"
 const DEFAULT_CONTEXT_MESSAGE_COUNT = 3
+const DEFAULT_RETRY_CAP_CONSECUTIVE = 3
+const DEFAULT_RETRY_CAP_SESSION = 20
 const DEFAULT_PROVIDER: ProviderType = "typesafe"
 const DEFAULT_MODE: SafetyMode = "enforce"
 const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
@@ -40,6 +42,12 @@ export function parseConfig(options: Readonly<Record<string, unknown>>): Calibra
       10,
       "contextMessageCount",
     ),
+    retryCapConsecutive: positiveInteger(
+      options.retryCapConsecutive,
+      DEFAULT_RETRY_CAP_CONSECUTIVE,
+      "retryCapConsecutive",
+    ),
+    retryCapSession: positiveInteger(options.retryCapSession, DEFAULT_RETRY_CAP_SESSION, "retryCapSession"),
     diagnosticsPath: stringOption(options.diagnosticsPath, undefined),
   }
 }
@@ -107,6 +115,14 @@ function boundedInteger(
   if (value === undefined) return fallback
   if (!Number.isInteger(value) || (value as number) < minimum || (value as number) > maximum) {
     throw new Error(`Calibrated Access ${name} must be an integer from ${minimum} to ${maximum}`)
+  }
+  return value as number
+}
+
+function positiveInteger(value: unknown, fallback: number, name: string): number {
+  if (value === undefined) return fallback
+  if (!Number.isInteger(value) || (value as number) < 1) {
+    throw new Error(`Calibrated Access ${name} must be a positive integer`)
   }
   return value as number
 }
