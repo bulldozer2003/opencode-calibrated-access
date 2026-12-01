@@ -2,3 +2,4 @@
 node_modules
 .opencode
 benchmarks/results/
+.iteratotron
