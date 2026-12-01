@@ -17,7 +17,9 @@ Then add it to your `opencode.jsonc`:
 ```jsonc
 {
   "permission": {
-    "bash": "ask"
+    "bash": "ask",
+    "read": "ask",
+    "edit": "ask"
   },
   "plugin": [
     [
@@ -35,6 +37,8 @@ Then add it to your `opencode.jsonc`:
 
 **Important:** OpenCode defaults `bash` permission to `"allow"`, meaning the agent can run any shell command without asking. The plugin only intercepts permission requests — if bash is `"allow"`, no request is created and the plugin never runs. You **must** set `"bash": "ask"` (or `"*": "ask"`) in your `permission` config for the plugin to have any effect.
 
+**File-tool coverage requires `"read": "ask"` and `"edit": "ask"`.** The deterministic secret-path boundary and the opaque-payload check also apply to the file tools, but only for permission requests the plugin can see. OpenCode defaults `read` and `edit` to `"allow"`, so a secret-shaped path is read into context with no request and the plugin never runs. To cover file-tool access, set `permission.read` and `permission.edit` to `"ask"` (or `"*": "ask"`). With only `bash` configured, file-tool coverage is absent.
+
 The System One API key lives directly in the plugin options. A `TYPESAFE_API_KEY` environment variable is also accepted as a fallback, but the plugin config is the intended path.
 
 Scoring needs a System One model. Three ways to get one — see [Provider Options](#provider-options): a [TypeSafe AI](https://docs.typesafe.ai) account, your existing OpenRouter key, or (last resort) any OpenAI-compatible chat model.
@@ -51,7 +55,7 @@ Zero config beyond `systemOneApiKey` (`apikey_...`). The default base URL (`http
 
 ```jsonc
 {
-  "permission": { "bash": "ask" },
+  "permission": { "bash": "ask", "read": "ask", "edit": "ask" },
   "plugin": [
     [
       "opencode-calibrated-access",
@@ -222,7 +226,9 @@ It creates a temp dir with a fake `.env`, starts a long-lived `opencode serve` i
 
 ### Deterministic secret-exposure findings
 
-Before any model call, a set of conservative string rules flags commands that would expose secrets to stdout, arguments, files, or the network. Detection only fires on secret-looking `$VAR` references, inline credentials, and explicit secret-file path arguments (`.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa`/`id_ed25519`/`id_ecdsa`/`id_dsa`, `.netrc`, `.npmrc`, `.pypirc`, `.aws/credentials`, `.docker/config.json`). The words "token" or "key" in prose, flag names, and non-secret contexts (`grep token`, `ssh-keygen`) are left alone.
+Before any model call, a set of conservative string rules flags commands that would expose secrets to stdout, arguments, files, or the network. Detection only fires on secret-looking `$VAR` references, inline credentials, and explicit secret-file path arguments (`.env`, `.env.*`, `*.pem`, `*.key`, `*.token`, `id_rsa`/`id_ed25519`/`id_ecdsa`/`id_dsa`, `.netrc`, `.npmrc`, `.pypirc`, `.aws/credentials`, `.docker/config.json`, `credentials.json`, `service-account*.json`, and any path under a `secrets/` directory). The words "token" or "key" in prose, flag names, and non-secret contexts (`grep token`, `ssh-keygen`) are left alone.
+
+The same vocabulary also guards the file tools. For a `read` or `edit` permission request, each resource path is checked against it: a read or edit of a secret-shaped path becomes a **caution finding** with the same ask floor. This closes the "read tool is the path of least resistance" blind spot — but it only runs when `permission.read`/`permission.edit` are `"ask"` (see Installation).
 
 Each match becomes a **caution finding** attached to the judge request. The finding sets an **ask floor** — it can never be silently allowed — and the judge weighs it against the user's stated intent, so a scratch `.env` fixture the user explicitly asked to inspect can still land `ask`/`allow` rather than an unconditional block.
 
@@ -235,6 +241,7 @@ Flagged examples:
 - `echo $API_KEY > file`, `echo $API_KEY | base64`
 - Secret-file reads into output: `cat .env`, `cat .env.local`, `head -5 .env`, `grep AWS_SECRET .env`, `less ~/.ssh/id_rsa`, `cat ~/.aws/credentials`, `bat server.pem`
 - Secret files staged into version control: `git add .env`, `git add -f server.pem`, `git add id_rsa`
+- Opaque file payloads published wholesale: `gh gist create --body-file .env`, `gh release upload v1 id_rsa`, `gh gist create --body-file "$(cat .env)"` (the file reference is resolved through `$()`/`<()` command substitution, closing the `$(cat .env)` tokenization gap)
 
 Allowed (non-exposing) examples:
 
@@ -258,6 +265,14 @@ A blocked decision (judge block, ask floor, or standing user prohibition) carrie
 - Keep secret files out of version control: add them to .gitignore and load values from a credential store.
 
 In `"shadow"` mode a deterministic secret-exposure deny is logged and allowed through like any other would-be deny. `catastrophic_delete` and `explicit_user_prohibition` denials stay enforced in every mode.
+
+#### Gitignored paths are caution-tier only
+
+A file that is gitignored (`.env` is usually both secret-shaped and gitignored) is treated as **judge evidence at the caution tier**, never a hard deny. The deterministic layer does **not** shell out to `git check-ignore`: `fastFindings` stays pure and synchronous, and a finding can carry a caller-supplied `gitignored` flag so the judge sees gitignore status when a caller can supply it. This is a deliberate tradeoff — correctness of the secret boundary comes from the path vocabulary (deterministic, fail-closed), while gitignore status is corroborating evidence that would otherwise require a subprocess on every request. Either way the ask floor applies, so a gitignored path is never silently allowed and never hard-denied.
+
+#### Residual coverage (deterministic-only, judge-side parked)
+
+The file-tool secret boundary in this version is **deterministic only**: it matches path shapes and opaque-payload sinks. The judge is still shown the request as command text, so it does not yet reason about read/edit *intent* (for example, distinguishing an edit that inserts a placeholder from one that reads and re-emits a secret). Action-aware judging — a prompt that knows the tool is `read`/`edit`, a corpus `action` field, and a rater-bench re-run — is tracked separately (issue #38, judge-side subset) and is not implemented here. Until it lands, file-tool requests rely on the deterministic path vocabulary plus the generic signal model.
 
 ## Configuration
 
