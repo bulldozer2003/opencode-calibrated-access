@@ -191,7 +191,7 @@ A verbatim retry of the exact blocked command that arrives **without a new justi
 
 A session-wide circuit breaker stops the auto-resume loop from running forever. The plugin counts denials per root session: consecutive denials and total denials. A plugin allow resets the consecutive count; a human **Always allow** resets it too. When the consecutive count reaches `retryCapConsecutive` (default 3) or the total reaches `retryCapSession` (default 20), the next request is denied with reason code `retry_cap` and its auto-resume is suppressed. The denial reason tells the human to approve the action in the TUI or raise the caps in the plugin config. In shadow mode the counters are recorded and the would-be cap is logged as `shadow_retry_cap` with the standard shadow toast; the decision stays allow. The cap is never a silent allow: enforce mode denies and hands off to the human.
 
-The cap counts plugin-reviewed denials (deterministic policy, appeal bounds, judge, and review failures). The catastrophic-delete fast path keeps its own always-enforced reason code.
+The cap counts denials from the review path (deterministic policy, appeal bounds, judge, and review failures). Always-enforced deterministic denies keep their own reason codes: an explicit user prohibition is counted but not replaced by the cap, and the catastrophic-delete fast path is not counted.
 
 ### Shadow mode
 

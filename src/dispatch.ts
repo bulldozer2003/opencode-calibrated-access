@@ -70,7 +70,25 @@ export async function reviewAndReply(
     // disposed plugin must stop.
     if (disposed(signal)) return
 
-    const cap = retryCapExceeded(cache, rootSessionID, config)
+    const rawMessages = await listMessages(context, rootSessionID)
+    routing = resolveRouting(rawMessages)
+    const messages = collectUserMessages(rawMessages, config.contextMessageCount)
+    const reviewInput = {
+      request: {
+        action: request.action,
+        resources: [...request.resources],
+        sessionPatterns: [...request.always],
+      },
+      context: { rootSessionID, userMessages: messages },
+    }
+
+    const policyDecision = applyDeterministicPolicy(reviewInput)
+
+    // The retry cap is a session circuit breaker for the review path. It must
+    // not preempt a deterministic policy deny (explicit_user_prohibition and
+    // hard findings stay always-enforced), so it only runs when the policy
+    // leaves the request to the cache/judge.
+    const cap = policyDecision ? null : retryCapExceeded(cache, rootSessionID, config)
     if (cap) {
       const reason = `This session reached the retry cap (${cap.consecutive} consecutive / ${cap.total} total denials). Approve the action via the TUI or raise retryCapConsecutive/retryCapSession in the plugin config.`
       cache.recordDenial(rootSessionID)
@@ -100,20 +118,6 @@ export async function reviewAndReply(
       }
       return
     }
-
-    const rawMessages = await listMessages(context, rootSessionID)
-    routing = resolveRouting(rawMessages)
-    const messages = collectUserMessages(rawMessages, config.contextMessageCount)
-    const reviewInput = {
-      request: {
-        action: request.action,
-        resources: [...request.resources],
-        sessionPatterns: [...request.always],
-      },
-      context: { rootSessionID, userMessages: messages },
-    }
-
-    const policyDecision = applyDeterministicPolicy(reviewInput)
     const shadowPolicy =
       policyDecision && config.mode === "shadow" && !ALWAYS_ENFORCED_POLICY_CODES.has(policyDecision.reasonCode)
         ? { kind: "allow" as const, reasonCode: `shadow_${policyDecision.reasonCode}`, reason: policyDecision.reason }

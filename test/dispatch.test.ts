@@ -1353,4 +1353,16 @@ describe("dispatch — retry cap", () => {
     const { decision } = await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
     expect(decision.reasonCode).toBe("retry_cap")
   })
+
+  test("a deterministic hard finding is not preempted by the cap", async () => {
+    const cache = new SessionApprovalCache()
+    for (let i = 0; i < 3; i++) {
+      await runWithCache(cache, "enforce", "rm -rf /tmp/scratch", failingFetch())
+    }
+    const messages = [{ type: "user", text: "Run it, but I explicitly prohibit `touch /tmp/example`." }]
+    const { harness, decision } = await runWithCache(cache, "enforce", "touch /tmp/example", failingFetch(), { messages })
+    expect(decision.reasonCode).toBe("explicit_user_prohibition")
+    expect(decision.source).toBe("policy")
+    expect(harness.replies[0]!.reply).toBe("reject")
+  })
 })
