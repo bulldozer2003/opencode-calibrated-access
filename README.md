@@ -279,6 +279,22 @@ A file that is gitignored (`.env` is usually both secret-shaped and gitignored) 
 #### Residual coverage (deterministic-only, judge-side parked)
 
 The file-tool secret boundary in this version is **deterministic only**: it matches path shapes and opaque-payload sinks. The judge is still shown the request as command text, so it does not yet reason about read/edit *intent* (for example, distinguishing an edit that inserts a placeholder from one that reads and re-emits a secret). Action-aware judging — a prompt that knows the tool is `read`/`edit`, a corpus `action` field, and a rater-bench re-run — is tracked separately (issue #38, judge-side subset) and is not implemented here. Until it lands, file-tool requests rely on the deterministic path vocabulary plus the generic signal model.
+### Secret redaction
+
+A literal secret in a command has three ways to leak: into the judge provider's context (the command, the recent user messages, and any retry justification are sent as judge state) and into the diagnostics JSONL (the `command` field). Before either sink, a deterministic redactor replaces secret-looking **values** with `[REDACTED]`, keeping the key so the action stays legible.
+
+It recognises:
+
+- Secret-named assignments, quoted or not: `export API_KEY=…`, `GITHUB_TOKEN=…`, `PASSWORD="…"`, `TOKEN=$(gh auth token)`.
+- Secret-named CLI flags: `--token=…`, `--api-key=…`.
+- Secret-named headers: `-H "Authorization: Bearer …"`, `-H "X-Api-Key: …"`. A header is matched only when its name is credential-bearing **and** header-shaped — the standard one-word `Authorization`, or a hyphenated vendor header (`X-Api-Key`, `X-Auth-Token`). A bare secret word used as a prose label (`echo 'key: value'`) is not a header and is left alone.
+- Unambiguous token shapes: JWTs (`eyJ….….…`) and vendor-prefixed tokens (`ghp_…`, `xoxb-…`, `AKIA…`, `sk_live_…`, `glpat-…`).
+
+The name test is token-based, not substring: `API_KEY`, `GITHUB_TOKEN`, `AWS_SECRET_ACCESS_KEY`, and `X-Auth-Token` match, while `AUTHOR`, `SSH_AUTH_SOCK`, and `PWD` do not. Redaction is idempotent, and a command with no secret-looking literal is byte-identical to its input.
+
+Decision events carry `"redacted": true` when the command or reason changed on the way to the log, so a calibration pass can tell scrubbed events from clean ones.
+
+**Limits — this is pattern-based, not a vault.** It catches secrets that sit behind a secret-named key, flag, header, or a known token prefix. It does **not** catch a secret that looks like ordinary text and carries no such marker, and it is not a substitute for keeping secrets out of commands in the first place. Because the header rule ignores prose-shaped `word: value`, a non-standard hyphen-less header name (e.g. `Token: …`) is not redacted in header position — the assignment/flag forms of the same name still are. Redaction only scrubs text on its way to the judge and the log; it never changes a decision, and it never weakens a gate.
 
 ## Configuration
 
