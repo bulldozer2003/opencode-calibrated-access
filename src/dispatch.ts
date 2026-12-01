@@ -205,11 +205,13 @@ async function modelDecision(
   fetchFn?: FetchFn,
   justification?: string,
 ): Promise<{ decision: Decision; signals: SignalScores }> {
-  // Redact before the judge sees anything: a literal secret in the command or a
-  // user message must not enter the provider's context (#42).
+  // Redact before the judge sees anything: a literal secret in the command, a
+  // user message, or a retry justification must not enter the provider's
+  // context (#42).
   const redactedCommand = redactText(request.resources.join(" && ")).text
   const redactedMessages = userMessages.map((message) => redactText(message).text)
-  const raw = await rateCommand(redactedCommand, redactedMessages, config, isRetry, fetchFn, findings, justification)
+  const redactedJustification = justification === undefined ? undefined : redactText(justification).text
+  const raw = await rateCommand(redactedCommand, redactedMessages, config, isRetry, fetchFn, findings, redactedJustification)
   const assessment = assessSignals(raw, config.signalThresholds, findings, { justification: justification !== undefined })
 
   if (config.mode === "shadow") {

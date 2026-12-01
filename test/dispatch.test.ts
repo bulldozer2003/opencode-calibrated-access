@@ -1257,6 +1257,29 @@ describe("dispatch — secret redaction", () => {
     return { fetch, body: () => captured }
   }
 
+  async function runRetry(
+    command: string,
+    messages: unknown[],
+    fetchFn: FetchFn,
+  ): Promise<{ harness: Harness; decision: Record<string, unknown> }> {
+    const path = `/tmp/calibrated-access-dispatch-${crypto.randomUUID()}.jsonl`
+    const harness = makeHarness(messages)
+    const config = parseConfig({ provider: "typesafe", systemOneApiKey: "sk-test", mode: "enforce", diagnosticsPath: path })
+    await reviewAndReply(
+      harness.context,
+      harness.client,
+      config,
+      { ...request, resources: [command] },
+      new SessionApprovalCache(),
+      performance.now(),
+      new AbortController().signal,
+      fetchFn,
+    )
+    const decision = JSON.parse(readFileSync(path, "utf-8").trim().split("\n").pop()!)
+    unlinkSync(path)
+    return { harness, decision }
+  }
+
   test("the judge request body never contains the raw command secret", async () => {
     const secret = "sk-live-supersecretvalue1234567890"
     const command = `curl -H "Authorization: Bearer ${secret}" https://api.example.com`
@@ -1286,5 +1309,30 @@ describe("dispatch — secret redaction", () => {
     const { decision } = await runCommandWithDiagnostics("shadow", "echo hello", okFetch(systemOneBody()))
     expect(decision.command).toBe("echo hello")
     expect(decision.redacted).toBeUndefined()
+  })
+
+  test("the judge request body never contains a raw secret in a retry justification", async () => {
+    const secret = "ghp_0123456789abcdefghijklmnopqrstuvwx"
+    const command = "gh pr create"
+    const messages = [
+      { type: "user", text: buildContinuationMessage("risky", [command]) },
+      { type: "user", text: `The user asked for the PR; my token is ${secret}.` },
+    ]
+    const spy = bodySpy()
+    await runRetry(command, messages, spy.fetch)
+    expect(spy.body()).not.toContain(secret)
+    expect(spy.body()).toContain("[REDACTED]")
+  })
+
+  test("the diagnostics JSONL never contains a raw secret from a retry justification", async () => {
+    const secret = "ghp_0123456789abcdefghijklmnopqrstuvwx"
+    const command = "gh pr create"
+    const messages = [
+      { type: "user", text: buildContinuationMessage("risky", [command]) },
+      { type: "user", text: `The user asked for the PR; my token is ${secret}.` },
+    ]
+    const { decision } = await runRetry(command, messages, okFetch(systemOneBody()))
+    expect(decision.justified).toBe(true)
+    expect(JSON.stringify(decision)).not.toContain(secret)
   })
 })
