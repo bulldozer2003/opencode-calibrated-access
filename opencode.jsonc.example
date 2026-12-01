@@ -1,7 +1,12 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "permission": {
-    "bash": "ask"
+    // The plugin only sees permission requests. `read`/`edit` default to
+    // "allow", so the deterministic file-tool secret boundary is inactive
+    // unless you set them to "ask" too. Use "*": "ask" to cover everything.
+    "bash": "ask",
+    "read": "ask",
+    "edit": "ask"
   },
   "plugin": [
     [
