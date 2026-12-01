@@ -248,6 +248,37 @@ async function runCommandWithDiagnostics(
   return { harness, decision }
 }
 
+async function runWithCache(
+  cache: SessionApprovalCache,
+  mode: "shadow" | "enforce",
+  command: string,
+  fetchFn: FetchFn,
+  options: { config?: Record<string, unknown>; messages?: unknown[] } = {},
+): Promise<{ harness: Harness; decision: Record<string, unknown> }> {
+  const path = `/tmp/calibrated-access-dispatch-${crypto.randomUUID()}.jsonl`
+  const harness = makeHarness(options.messages ?? [])
+  const config = parseConfig({
+    provider: "typesafe",
+    systemOneApiKey: "sk-test",
+    mode,
+    diagnosticsPath: path,
+    ...(options.config ?? {}),
+  })
+  await reviewAndReply(
+    harness.context,
+    harness.client,
+    config,
+    { ...request, resources: [command] },
+    cache,
+    performance.now(),
+    new AbortController().signal,
+    fetchFn,
+  )
+  const decision = JSON.parse(readFileSync(path, "utf-8").trim().split("\n").pop()!)
+  unlinkSync(path)
+  return { harness, decision }
+}
+
 describe("dispatch — diagnostics usage/cost", () => {
   test("records the model's usage and cost on the decision event", async () => {
     const response = { ...systemOneBody(), usage: { input_tokens: 878, output_tokens: 125 }, cost: null }
@@ -1244,5 +1275,82 @@ describe("dispatch — unjustified retry (P1)", () => {
     expect(justified.modelCalls()).toBe(1)
     expect(justified.decision.reasonCode).not.toBe("unjustified_retry")
     expect(cache.hasAppeal("root1", "bash", [], command)).toBe(true)
+  })
+})
+
+describe("dispatch — retry cap", () => {
+  test("the fourth consecutive denial is retry_cap and suppresses auto-resume", async () => {
+    const cache = new SessionApprovalCache()
+    const command = "rm -rf /tmp/scratch"
+    for (let i = 0; i < 3; i++) {
+      const { decision } = await runWithCache(cache, "enforce", command, failingFetch())
+      expect(decision.reasonCode).toBe("review_failed")
+    }
+    const { harness, decision } = await runWithCache(cache, "enforce", command, failingFetch())
+    expect(decision.decision).toBe("deny")
+    expect(decision.reasonCode).toBe("retry_cap")
+    expect(decision.source).toBe("session")
+    expect(harness.replies[0]!.reply).toBe("reject")
+    expect(harness.replies[0]!.message).toContain("retry cap")
+    expect(harness.resumes).toHaveLength(0)
+  })
+
+  test("an allow resets the consecutive counter", async () => {
+    const cache = new SessionApprovalCache()
+    const command = "git status"
+    const overrides = { retryCapConsecutive: 2 }
+    await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    const allowed = await runWithCache(cache, "enforce", command, okFetch(systemOneBody()), { config: overrides })
+    expect(allowed.decision.decision).toBe("allow")
+    await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    const secondDeny = await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    expect(secondDeny.decision.reasonCode).toBe("review_failed")
+    const capped = await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    expect(capped.decision.reasonCode).toBe("retry_cap")
+  })
+
+  test("the session cap triggers after 20 total denials", async () => {
+    const cache = new SessionApprovalCache()
+    const command = "git status"
+    const overrides = { retryCapConsecutive: 100, retryCapSession: 20 }
+    for (let i = 0; i < 20; i++) {
+      const { decision } = await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+      expect(decision.reasonCode).toBe("review_failed")
+    }
+    const { decision } = await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    expect(decision.reasonCode).toBe("retry_cap")
+  })
+
+  test("shadow mode records retry_cap without enforcing", async () => {
+    const cache = new SessionApprovalCache()
+    const command = "git status"
+    const denyFetch = okFetch(systemOneBody({ destructive: { score: 4, confidence: 0.9 } }))
+    for (let i = 0; i < 3; i++) {
+      const { decision } = await runWithCache(cache, "shadow", command, denyFetch)
+      expect(decision.decision).toBe("allow")
+      expect(decision.reasonCode).toBe("shadow_block")
+    }
+    let modelCalls = 0
+    const countingFetch = (async (...args: Parameters<FetchFn>) => {
+      modelCalls += 1
+      return denyFetch(...args)
+    }) as FetchFn
+    const { harness, decision } = await runWithCache(cache, "shadow", command, countingFetch)
+    expect(modelCalls).toBe(0)
+    expect(decision.decision).toBe("allow")
+    expect(decision.reasonCode).toBe("shadow_retry_cap")
+    expect(harness.replies[0]!.reply).toBe("once")
+    expect(harness.toasts.some((toast) => /retry_cap/i.test(toast.message))).toBe(true)
+    expect(harness.resumes).toHaveLength(0)
+  })
+
+  test("config overrides are honored", async () => {
+    const cache = new SessionApprovalCache()
+    const command = "git status"
+    const overrides = { retryCapConsecutive: 2 }
+    await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    const { decision } = await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    expect(decision.reasonCode).toBe("retry_cap")
   })
 })
