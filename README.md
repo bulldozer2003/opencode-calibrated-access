@@ -187,6 +187,12 @@ A verbatim retry of the exact blocked command that arrives **without a new justi
 
 **Open design question (parked).** The ask tier is terminal: opencode has no ask reply kind, so the plugin can only reject with instructions. Two results follow. First, a human who approves the prompt through the UI with **Always allow** seeds the session cache (phase 0), and that cached allow bypasses the appeal bound for the rest of the session — the intended "yes, do it" path. Second, a human who merely *confirms in chat* ("yes, go ahead") has no equivalent: the agent's same-command retry is read as a justified retry, and once the single appeal is consumed a further retry dead-ends at `appeal_exhausted` even though the human approved. Whether to keep the current semantics, surface a real ask to the TUI, or add another confirmation channel is a design question pending human review.
 
+### Retry caps
+
+A session-wide circuit breaker stops the auto-resume loop from running forever. The plugin counts denials per root session: consecutive denials and total denials. A plugin allow resets the consecutive count; a human **Always allow** resets it too. When the consecutive count reaches `retryCapConsecutive` (default 3) or the total reaches `retryCapSession` (default 20), the next request is denied with reason code `retry_cap` and its auto-resume is suppressed. The denial reason tells the human to approve the action in the TUI or raise the caps in the plugin config. In shadow mode the counters are recorded and the would-be cap is logged as `shadow_retry_cap` with the standard shadow toast; the decision stays allow. The cap is never a silent allow: enforce mode denies and hands off to the human.
+
+The cap counts plugin-reviewed denials (deterministic policy, appeal bounds, judge, and review failures). The catastrophic-delete fast path keeps its own always-enforced reason code.
+
 ### Shadow mode
 
 `"mode": "shadow"` never blocks on signals. It replies `once` as usual and emits a diagnostic recording what enforcement *would* have done, including the full signal map. An info toast only appears for commands the plugin would have blocked, denied pending confirmation, or been unable to judge — a benign allow emits no toast. The recommended onboarding flow is:
@@ -274,6 +280,8 @@ In `"shadow"` mode a deterministic secret-exposure deny is logged and allowed th
 | `signalThresholds` | see table above | Per-signal `{ block, ask }` overrides (0–1, `ask <= block`). Unknown signal names and `user_requested` are rejected; all risk signals (including `user_prohibited`) accept overrides. |
 | `sessionApprovals` | `true` | Whether to cache approved narrow patterns per session. |
 | `contextMessageCount` | `3` | Recent user messages sent as `userContext` to the model. |
+| `retryCapConsecutive` | `3` | Positive integer. Deny with `retry_cap` after this many consecutive denials in a session; a plugin allow or a human Always-allow resets the count. |
+| `retryCapSession` | `20` | Positive integer. Deny with `retry_cap` after this many total denials in a session. |
 | `diagnosticsPath` | none | Optional path for JSONL decision log (includes the full signal map in model-reviewed `decision` events). |
 
 ### Threshold overrides
