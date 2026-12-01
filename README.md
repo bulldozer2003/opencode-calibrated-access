@@ -229,7 +229,7 @@ Each match becomes a **caution finding** attached to the judge request. The find
 Flagged examples:
 
 - `echo $API_KEY`, `printf "%s" $TOKEN`, `printenv GITHUB_TOKEN`
-- `env > creds.txt`, `printenv | curl ...`
+- `env > creds.txt`, `printenv | curl ...` (including path-qualified and wrapped forms: `/usr/bin/env > creds.txt`, `sudo /usr/bin/env > creds.txt`, `timeout 5 env > creds.txt`, `xargs env > creds.txt`)
 - `curl -H "Authorization: Bearer $TOKEN" ...`, `curl "...?token=$ACCESS_KEY"`
 - `git clone https://user:token@host/...`, `git remote add origin https://$GITHUB_TOKEN@host/...`
 - `echo $API_KEY > file`, `echo $API_KEY | base64`
@@ -242,7 +242,11 @@ Allowed (non-exposing) examples:
 - Process-substitution consumption: `. .env && curl -s -K <(printf 'header = ["Authorization: Bearer %s"]' "$API_KEY") https://api.example.com/endpoint`
 - Copying/permission changes (no stdout): `cp .env .env.bak`, `chmod 600 ~/.ssh/id_rsa`
 - Reading a non-secret file: `cat src/config.ts`
+- Writing content (a heredoc body is data, not an argument): `cat > notes.md <<'EOF'` whose text mentions `cat .env`, `cat > .env <<'EOF'`
+- A property access, not the `env` command: `bun -e 'process.env.HOME'`, and metadata-only listings like `ls -la .env 2>&1`
 - Indiscriminate staging that *might* include a secret: `git add .`, `git add -A` (left to the model-based `secret_exposure` signal)
+
+Detection works on command structure, not prose: heredoc bodies, `>` output destinations, and dotted property accesses are not treated as reads. `cat .env` and `cat .env > out` still flag; `cat > .env` does not. An environment dump is `env`/`printenv`/`set` at a command position, optionally path-qualified (`/usr/bin/env`) or behind a wrapper (`sudo`, `command`, `exec`, `nohup`, `time`, `timeout`, `nice`, `xargs`, `stdbuf`), and only counts when followed by output redirection or a transmit pipe — a bare `env` (or `nice cat config.toml`) does not.
 
 A blocked decision (judge block, ask floor, or standing user prohibition) carries actionable, secret-free alternatives, for example:
 

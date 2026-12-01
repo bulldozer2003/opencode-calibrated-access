@@ -2,7 +2,7 @@ import type { RuntimeContext, CalibratedConfig, ResumeRouting, ReviewerClient, P
 import { parseConfig } from "./config.ts"
 import { normalizeAskedEvent, normalizeRepliedEvent, isPluginContinuation } from "./context.ts"
 import { SessionApprovalCache } from "./cache.ts"
-import { reviewAndReply } from "./dispatch.ts"
+import { reviewAndReply, SETTLED_ABORT_REASON } from "./dispatch.ts"
 import { writeDiagnostic, describeError } from "./diagnostics.ts"
 
 interface PluginOverrides {
@@ -371,7 +371,7 @@ function buildClient(context: RuntimeContext): ReviewerClient {
 function cancelInFlight(inFlight: Map<string, AbortController>, requestID: string): void {
   const controller = inFlight.get(requestID)
   if (controller && !controller.signal.aborted) {
-    controller.abort("permission resolved")
+    controller.abort(SETTLED_ABORT_REASON)
   }
 }
 
