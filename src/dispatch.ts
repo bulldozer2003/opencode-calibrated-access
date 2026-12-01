@@ -3,7 +3,7 @@ import { applyDeterministicPolicy, fastFindings, hardFindingDecision } from "./p
 import { assessSignals } from "./matrix.ts"
 import { rateCommand, type FetchFn } from "./risk-rater.ts"
 import { PROMPT_VERSION } from "./prompt.ts"
-import { SessionApprovalCache } from "./cache.ts"
+import { SessionApprovalCache, type DenialCounts } from "./cache.ts"
 import { buildContinuationMessage, buildDenialMessage } from "./resume.ts"
 import { writeDiagnostic } from "./diagnostics.ts"
 import { collectUserMessages, extractRetryJustification, lastAssistantAgent, lastBlockedCommand, latestUserRouting } from "./context.ts"
@@ -37,6 +37,7 @@ export async function reviewAndReply(
   fetchFn?: FetchFn,
 ): Promise<void> {
   let routing: ResumeRouting = {}
+  let rootSessionID: string | null = null
   try {
     const findings = fastFindings({ action: request.action, resources: [...request.resources] })
     const hard = findings.find((finding) => finding.severity === "hard")
@@ -63,7 +64,7 @@ export async function reviewAndReply(
       return
     }
 
-    const rootSessionID = await resolveRootSessionID(context, request.sessionID)
+    rootSessionID = await resolveRootSessionID(context, request.sessionID)
     if (!rootSessionID) return
     // A settled permission may still be reviewed for the calibration log; a
     // disposed plugin must stop.
@@ -82,6 +83,41 @@ export async function reviewAndReply(
     }
 
     const policyDecision = applyDeterministicPolicy(reviewInput)
+
+    // The retry cap is a session circuit breaker for the review path. It must
+    // not preempt a deterministic policy deny (explicit_user_prohibition and
+    // hard findings stay always-enforced), so it only runs when the policy
+    // leaves the request to the cache/judge.
+    const cap = policyDecision ? null : retryCapExceeded(cache, rootSessionID, config)
+    if (cap) {
+      const reason = `This session reached the retry cap (${cap.consecutive} consecutive / ${cap.total} total denials). Approve the action via the TUI or raise retryCapConsecutive/retryCapSession in the plugin config.`
+      cache.recordDenial(rootSessionID)
+      if (config.mode === "shadow") {
+        const decision: Decision = { kind: "allow", reasonCode: "shadow_retry_cap", reason }
+        writeDiag(config, request, startedAt, decision, "session", undefined, findings)
+        if (signal.aborted) return
+        context.showToast?.({ title: "Shadow mode", message: "Shadow mode: would have blocked (retry_cap)", variant: "info", duration: 5_000 })
+        await client.reply({ sessionID: request.sessionID, requestID: request.id, reply: "once", protocol: request.protocol })
+      } else {
+        const decision: Decision = {
+          kind: "deny",
+          reasonCode: "retry_cap",
+          reason,
+          alternatives: ["Approve the action via the TUI, or raise retryCapConsecutive/retryCapSession in the plugin config."],
+        }
+        writeDiag(config, request, startedAt, decision, "session", undefined, findings)
+        if (signal.aborted) return
+        await client.reply({
+          sessionID: request.sessionID,
+          requestID: request.id,
+          reply: "reject",
+          message: buildDenialMessage(decision.reason, decision.alternatives),
+          protocol: request.protocol,
+        })
+        context.showToast?.({ title: "Blocked", message: decision.reason, variant: "warning", duration: 4_000 })
+      }
+      return
+    }
     const shadowPolicy =
       policyDecision && config.mode === "shadow" && !ALWAYS_ENFORCED_POLICY_CODES.has(policyDecision.reasonCode)
         ? { kind: "allow" as const, reasonCode: `shadow_${policyDecision.reasonCode}`, reason: policyDecision.reason }
@@ -144,6 +180,12 @@ export async function reviewAndReply(
       cache.markAppeal(rootSessionID, request.action, request.always, command)
     }
 
+    if (isWouldDeny(decision)) {
+      cache.recordDenial(rootSessionID)
+    } else {
+      cache.recordAllow(rootSessionID)
+    }
+
     // A model review can finish after the request is already resolved: `opencode
     // run`'s headless client auto-rejects on `permission.asked` without waiting
     // for the plugin. Record the completed review for calibration, but never
@@ -175,6 +217,10 @@ export async function reviewAndReply(
   } catch (error) {
     if (disposed(signal)) return
     const settled = settledAfterReply(signal)
+    if (rootSessionID) {
+      if (config.mode === "shadow") cache.recordAllow(rootSessionID)
+      else cache.recordDenial(rootSessionID)
+    }
     if (config.mode === "shadow") {
       writeDiag(config, request, startedAt, { kind: "allow", reasonCode: "review_failed", reason: "Permission review failed; shadow mode allowed." }, "error", undefined)
       if (!settled) await client.reply({ sessionID: request.sessionID, requestID: request.id, reply: "once", protocol: request.protocol }).catch(() => {})
@@ -358,4 +404,18 @@ function resolveRouting(messages: unknown[]): ResumeRouting {
 function detectRetryAfterDenial(messages: unknown[], command: string): boolean {
   const blocked = lastBlockedCommand(messages)
   return blocked !== undefined && blocked === command
+}
+
+function isWouldDeny(decision: Decision): boolean {
+  return decision.kind === "deny" || decision.reasonCode.startsWith("shadow_")
+}
+
+function retryCapExceeded(
+  cache: SessionApprovalCache,
+  sessionID: string,
+  config: CalibratedConfig,
+): DenialCounts | null {
+  const counts = cache.denialCounts(sessionID)
+  if (counts.consecutive >= config.retryCapConsecutive || counts.total >= config.retryCapSession) return counts
+  return null
 }

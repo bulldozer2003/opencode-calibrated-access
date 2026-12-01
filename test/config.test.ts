@@ -188,3 +188,27 @@ describe("parseConfig", () => {
     delete process.env.OPENAI_API_KEY
   })
 })
+
+describe("parseConfig retry caps", () => {
+  test("defaults to 3 consecutive and 20 per session", () => {
+    const config = parseConfig({})
+    expect(config.retryCapConsecutive).toBe(3)
+    expect(config.retryCapSession).toBe(20)
+  })
+
+  test("accepts positive integer overrides", () => {
+    const config = parseConfig({ retryCapConsecutive: 5, retryCapSession: 50 })
+    expect(config.retryCapConsecutive).toBe(5)
+    expect(config.retryCapSession).toBe(50)
+  })
+
+  test("rejects non-positive retry caps", () => {
+    expect(() => parseConfig({ retryCapConsecutive: 0 })).toThrow(/retryCapConsecutive/)
+    expect(() => parseConfig({ retryCapSession: -1 })).toThrow(/retryCapSession/)
+  })
+
+  test("rejects non-integer retry caps", () => {
+    expect(() => parseConfig({ retryCapConsecutive: 2.5 })).toThrow(/retryCapConsecutive/)
+    expect(() => parseConfig({ retryCapSession: "20" })).toThrow(/retryCapSession/)
+  })
+})

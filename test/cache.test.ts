@@ -64,3 +64,46 @@ describe("SessionApprovalCache appeals", () => {
     expect(cache.hasAppeal("ses_root", "bash", ["git diff"], "gh pr create")).toBe(false)
   })
 })
+describe("SessionApprovalCache denial counters", () => {
+  test("starts at zero", () => {
+    const cache = new SessionApprovalCache()
+    expect(cache.denialCounts("ses_root")).toEqual({ consecutive: 0, total: 0 })
+  })
+
+  test("records consecutive and total denials", () => {
+    const cache = new SessionApprovalCache()
+    cache.recordDenial("ses_root")
+    cache.recordDenial("ses_root")
+    expect(cache.denialCounts("ses_root")).toEqual({ consecutive: 2, total: 2 })
+  })
+
+  test("an allow resets consecutive but keeps total", () => {
+    const cache = new SessionApprovalCache()
+    cache.recordDenial("ses_root")
+    cache.recordDenial("ses_root")
+    cache.recordAllow("ses_root")
+    expect(cache.denialCounts("ses_root")).toEqual({ consecutive: 0, total: 2 })
+    cache.recordDenial("ses_root")
+    expect(cache.denialCounts("ses_root")).toEqual({ consecutive: 1, total: 3 })
+  })
+
+  test("adding an approval resets consecutive", () => {
+    const cache = new SessionApprovalCache()
+    cache.recordDenial("ses_root")
+    cache.add("ses_root", "bash", ["git status"])
+    expect(cache.denialCounts("ses_root")).toEqual({ consecutive: 0, total: 1 })
+  })
+
+  test("counters are per session", () => {
+    const cache = new SessionApprovalCache()
+    cache.recordDenial("ses_root")
+    expect(cache.denialCounts("ses_other")).toEqual({ consecutive: 0, total: 0 })
+  })
+
+  test("clear resets counters", () => {
+    const cache = new SessionApprovalCache()
+    cache.recordDenial("ses_root")
+    cache.clear()
+    expect(cache.denialCounts("ses_root")).toEqual({ consecutive: 0, total: 0 })
+  })
+})
