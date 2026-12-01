@@ -45,7 +45,7 @@ export interface Decision {
  * catastrophic deletes today, pending the corpus verdict).
  */
 export interface DeterministicFinding {
-  code: "secret_exposure" | "catastrophic_delete"
+  code: "secret_exposure" | "catastrophic_delete" | "opaque_payload_upload" | "gitignored_secret"
   message: string
   severity: "hard" | "caution"
 }

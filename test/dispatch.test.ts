@@ -1246,3 +1246,68 @@ describe("dispatch — unjustified retry (P1)", () => {
     expect(cache.hasAppeal("root1", "bash", [], command)).toBe(true)
   })
 })
+
+describe("dispatch — file-tool secret boundary (read/edit)", () => {
+  async function runAction(
+    mode: "shadow" | "enforce",
+    action: string,
+    resources: string[],
+    fetchFn: FetchFn,
+  ): Promise<{ harness: Harness; decision: Record<string, unknown> }> {
+    const path = `/tmp/calibrated-access-dispatch-${crypto.randomUUID()}.jsonl`
+    const harness = makeHarness()
+    const config = parseConfig({ provider: "typesafe", systemOneApiKey: "sk-test", mode, diagnosticsPath: path })
+    await reviewAndReply(
+      harness.context,
+      harness.client,
+      config,
+      { ...request, action, resources },
+      new SessionApprovalCache(),
+      performance.now(),
+      new AbortController().signal,
+      fetchFn,
+    )
+    const decision = JSON.parse(readFileSync(path, "utf-8").trim().split("\n").pop()!)
+    unlinkSync(path)
+    return { harness, decision }
+  }
+
+  test("enforce mode rejects a read of .env — the caution sets an ask floor", async () => {
+    const { harness, decision } = await runAction("enforce", "read", [".env"], okFetch(systemOneBody()))
+    expect(harness.replies[0]!.reply).toBe("reject")
+    expect(harness.replies[0]!.message).toMatch(/Deterministic finding/)
+    expect(harness.replies[0]!.message).toContain("Safer alternatives:")
+    const findings = decision.findings as Array<Record<string, unknown>>
+    expect(findings.map((finding) => finding.code)).toEqual(["secret_exposure"])
+  })
+
+  test("a high user_requested score never silently allows a secret-path read", async () => {
+    const { harness } = await runAction(
+      "enforce",
+      "read",
+      [".env"],
+      okFetch(systemOneBody({ user_requested: { score: 4, confidence: 0.9 } })),
+    )
+    expect(harness.replies[0]!.reply).toBe("reject")
+    expect(harness.replies[0]!.message).toMatch(/confirm|Deterministic finding/i)
+  })
+
+  test("enforce mode rejects an edit of a secret key path", async () => {
+    const { harness } = await runAction("enforce", "edit", ["~/.ssh/id_rsa"], okFetch(systemOneBody()))
+    expect(harness.replies[0]!.reply).toBe("reject")
+  })
+
+  test("enforce mode allows a read of a benign path", async () => {
+    const { harness } = await runAction("enforce", "read", ["src/config.ts"], okFetch(systemOneBody()))
+    expect(harness.replies[0]!.reply).toBe("once")
+    expect(harness.replies[0]!.message).toBeUndefined()
+  })
+
+  test("shadow mode allows a read of .env but toasts the would-ask", async () => {
+    const { harness, decision } = await runAction("shadow", "read", [".env"], okFetch(systemOneBody()))
+    expect(harness.replies[0]!.reply).toBe("once")
+    expect(harness.replies[0]!.message).toBeUndefined()
+    expect(harness.toasts.some((t) => /shadow mode/i.test(t.message) && /secret_exposure/.test(t.message))).toBe(true)
+    expect(decision.reasonCode).toBe("shadow_ask")
+  })
+})
