@@ -8,6 +8,7 @@ import { buildContinuationMessage, buildDenialMessage } from "./resume.ts"
 import { writeDiagnostic } from "./diagnostics.ts"
 import { collectUserMessages, extractRetryJustification, lastAssistantAgent, lastBlockedCommand, latestUserRouting } from "./context.ts"
 import { alternativesFor } from "./alternatives.ts"
+import { redactText } from "./redact.ts"
 
 const ALWAYS_ENFORCED_POLICY_CODES = new Set(["catastrophic_delete", "explicit_user_prohibition"])
 
@@ -204,7 +205,11 @@ async function modelDecision(
   fetchFn?: FetchFn,
   justification?: string,
 ): Promise<{ decision: Decision; signals: SignalScores }> {
-  const raw = await rateCommand(request.resources.join(" && "), userMessages, config, isRetry, fetchFn, findings, justification)
+  // Redact before the judge sees anything: a literal secret in the command or a
+  // user message must not enter the provider's context (#42).
+  const redactedCommand = redactText(request.resources.join(" && ")).text
+  const redactedMessages = userMessages.map((message) => redactText(message).text)
+  const raw = await rateCommand(redactedCommand, redactedMessages, config, isRetry, fetchFn, findings, justification)
   const assessment = assessSignals(raw, config.signalThresholds, findings, { justification: justification !== undefined })
 
   if (config.mode === "shadow") {
@@ -310,12 +315,16 @@ function writeDiag(
   findings: DeterministicFinding[] = [],
   justified = false,
 ): void {
+  // Scrub the raw command and reason on their way to the JSONL log so a literal
+  // secret never lands in diagnostics (#42). Flag the event when anything changed.
+  const command = redactText(request.resources.join(" && "))
+  const reason = redactText(decision.reason)
   writeDiagnostic(config.diagnosticsPath, {
     timestamp: new Date().toISOString(),
     requestID: request.id,
     sessionID: request.sessionID,
     action: request.action,
-    command: request.resources.join(" && "),
+    command: command.text,
     elapsedMs: Math.round(performance.now() - startedAt),
     event: "decision",
     source,
@@ -323,7 +332,8 @@ function writeDiag(
     promptVersion: PROMPT_VERSION,
     decision: decision.kind,
     reasonCode: decision.reasonCode,
-    reason: decision.reason,
+    reason: reason.text,
+    ...(command.changed || reason.changed ? { redacted: true } : {}),
     ...(justified ? { justified: true } : {}),
     ...(findings.length > 0 ? { findings: findings.map((finding) => ({ code: finding.code, severity: finding.severity, message: finding.message })) } : {}),
     ...(signals ? { signals: signals.signals } : {}),

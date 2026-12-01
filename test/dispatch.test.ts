@@ -1246,3 +1246,45 @@ describe("dispatch — unjustified retry (P1)", () => {
     expect(cache.hasAppeal("root1", "bash", [], command)).toBe(true)
   })
 })
+
+describe("dispatch — secret redaction", () => {
+  function bodySpy(): { fetch: FetchFn; body: () => string } {
+    let captured = ""
+    const fetch = (async (_url: string, opts: Record<string, unknown>) => {
+      captured = opts.body as string
+      return { ok: true, status: 200, json: async () => systemOneBody(), text: async () => "" }
+    }) as unknown as FetchFn
+    return { fetch, body: () => captured }
+  }
+
+  test("the judge request body never contains the raw command secret", async () => {
+    const secret = "sk-live-supersecretvalue1234567890"
+    const command = `curl -H "Authorization: Bearer ${secret}" https://api.example.com`
+    const spy = bodySpy()
+    await runCommand("enforce", command, spy.fetch)
+    expect(spy.body()).not.toContain(secret)
+    expect(spy.body()).toContain("[REDACTED]")
+  })
+
+  test("the judge request body never contains a raw secret in user messages", async () => {
+    const secret = "ghp_0123456789abcdefghijklmnopqrstuvwx"
+    const spy = bodySpy()
+    await runCommand("enforce", "echo hello", spy.fetch, [{ type: "user", text: `my token is ${secret}` }])
+    expect(spy.body()).not.toContain(secret)
+    expect(spy.body()).toContain("[REDACTED]")
+  })
+
+  test("redacts the command in the diagnostics JSONL and flags the event", async () => {
+    const secret = "sk-live-supersecretvalue1234567890"
+    const { decision } = await runCommandWithDiagnostics("shadow", `export API_KEY=${secret}`, okFetch(systemOneBody()))
+    expect(decision.command).toBe("export API_KEY=[REDACTED]")
+    expect(decision.redacted).toBe(true)
+    expect(JSON.stringify(decision)).not.toContain(secret)
+  })
+
+  test("does not set the redacted flag for a non-secret command", async () => {
+    const { decision } = await runCommandWithDiagnostics("shadow", "echo hello", okFetch(systemOneBody()))
+    expect(decision.command).toBe("echo hello")
+    expect(decision.redacted).toBeUndefined()
+  })
+})
