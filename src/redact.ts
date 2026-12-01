@@ -66,6 +66,19 @@ function isSecretKeyName(name: string): boolean {
   return keyTokens(name).some((token) => SECRET_TOKENS.has(token))
 }
 
+/**
+ * A header is redacted only when its name is credential-bearing *and* looks
+ * like a header rather than prose. HTTP auth headers are either the standard
+ * `Authorization` (one word) or a hyphenated vendor header (`X-Api-Key`,
+ * `X-Auth-Token`, `Api-Key`). A bare secret word used as a prose label
+ * (`echo 'key: value'`) is not a header and is left alone; the same secret in
+ * assignment (`KEY=…`), flag (`--key=…`), or `.env` position is still caught.
+ */
+function isSecretHeaderName(name: string): boolean {
+  if (!isSecretKeyName(name)) return false
+  return name.includes("-") || name.toLowerCase() === "authorization"
+}
+
 function applyRedactions(input: string): string {
   let text = input
   text = text.replace(ASSIGNMENT_RE, (match, lead: string, key: string) =>
@@ -75,7 +88,7 @@ function applyRedactions(input: string): string {
     isSecretKeyName(flag) ? `${flag}=${REDACTED}` : match,
   )
   text = text.replace(HEADER_RE, (match, name: string, sep: string) =>
-    isSecretKeyName(name) ? `${name}${sep}${REDACTED}` : match,
+    isSecretHeaderName(name) ? `${name}${sep}${REDACTED}` : match,
   )
   text = text.replace(BARE_TOKEN_RE, REDACTED)
   return text

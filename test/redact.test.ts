@@ -77,6 +77,24 @@ describe("redactText — CLI flags and headers", () => {
     const command = `curl -H "Content-Type: application/json" https://api`
     expect(redactSecrets(command)).toBe(command)
   })
+
+  test("does not redact a generic key: value in prose", () => {
+    const command = "echo 'key: value'"
+    expect(redactSecrets(command)).toBe(command)
+  })
+
+  test("does not redact a generic token: value in prose", () => {
+    const command = "printf 'token: value'"
+    expect(redactSecrets(command)).toBe(command)
+  })
+
+  test("still redacts a bare Authorization header", () => {
+    expect(redactSecrets("Authorization: Bearer abc123")).toBe("Authorization: [REDACTED]")
+  })
+
+  test("still redacts a hyphenated secret header", () => {
+    expect(redactSecrets("X-Auth-Token: abc123")).toBe("X-Auth-Token: [REDACTED]")
+  })
 })
 
 describe("redactText — bare token shapes", () => {
