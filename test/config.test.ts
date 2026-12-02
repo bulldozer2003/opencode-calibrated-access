@@ -189,6 +189,24 @@ describe("parseConfig", () => {
   })
 })
 
+describe("parseConfig askTier", () => {
+  test("defaults to terminal", () => {
+    expect(parseConfig({}).askTier).toBe("terminal")
+  })
+
+  test("accepts terminal and human", () => {
+    expect(parseConfig({ askTier: "terminal" }).askTier).toBe("terminal")
+    expect(parseConfig({ askTier: "human" }).askTier).toBe("human")
+  })
+
+  test("rejects an invalid askTier", () => {
+    expect(() => parseConfig({ askTier: "gui" })).toThrow(/askTier/)
+    expect(() => parseConfig({ askTier: "gui" })).toThrow(
+      'Calibrated Access askTier must be "terminal" or "human"',
+    )
+  })
+})
+
 describe("parseConfig retry caps", () => {
   test("defaults to 3 consecutive and 20 per session", () => {
     const config = parseConfig({})

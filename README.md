@@ -173,7 +173,7 @@ Per-signal thresholds decide the outcome:
 
 - No risk signal confident at all (every confidence below `0.5`) → deny with reasonCode `no_confident_signals`; the `user_requested` override cannot rescue it.
 - Any risk signal at or above its **block** threshold → deny.
-- Otherwise any risk signal at or above its **ask** threshold → deny with a confirm-with-the-user instruction. The ask tier is **terminal** — there is no native "ask" reply kind, so it is a reject that tells the agent to get confirmation before retrying (see [Appeal](#appeal-modify-or-justify)).
+- Otherwise any risk signal at or above its **ask** threshold → the gray zone. With the default `askTier: "terminal"` this is a **deny** with a confirm-with-the-user instruction (there is no native "ask" reply kind, so it is a reject that tells the agent to get confirmation before retrying — see [Appeal](#appeal-modify-or-justify)); with `askTier: "human"` the request is left unanswered for the TUI (see [Ask tier](#ask-tier-terminal-or-human)).
 - `user_requested` is a protective override: when its probability is at least `0.8` (with confidence `≥ 0.5`) and the only offender is in the **ask** tier, the request is allowed. It never downgrades a **block**-tier deny.
 
 ### Appeal: modify or justify
@@ -189,7 +189,36 @@ The justification path is scoped to the **same blocked command**. A retry of a d
 
 A verbatim retry of the exact blocked command that arrives **without a new justification** is denied outright as `unjustified_retry` (shadow: `shadow_unjustified_retry`, logged and allowed through with the standard shadow toast) — deterministically, before any model call, and without consuming the one appeal. The only reopen paths are a sound justification (ask at best, judge-weighed) or a human **Always allow** through the UI (the session cache). Rationale: calibration cannot catch a hallucinating model re-issuing a command it was told not to run, so the first deny is sticky.
 
-**Open design question (parked).** The ask tier is terminal: opencode has no ask reply kind, so the plugin can only reject with instructions. Two results follow. First, a human who approves the prompt through the UI with **Always allow** seeds the session cache (phase 0), and that cached allow bypasses the appeal bound for the rest of the session — the intended "yes, do it" path. Second, a human who merely *confirms in chat* ("yes, go ahead") has no equivalent: the agent's same-command retry is read as a justified retry, and once the single appeal is consumed a further retry dead-ends at `appeal_exhausted` even though the human approved. Whether to keep the current semantics, surface a real ask to the TUI, or add another confirmation channel is a design question pending human review.
+**Open design question (resolved).** The historical ask tier is terminal: opencode has no ask reply kind, so the plugin could only reject with instructions, and a human who merely *confirms in chat* ("yes, go ahead") had no equivalent to a UI **Always allow** — the agent's same-command retry was read as a justified retry, and once the single appeal was consumed a further retry dead-ended at `appeal_exhausted`. `askTier: "human"` (below) is the opt-in resolution: it surfaces the real permission request to the TUI instead of auto-rejecting, so approval stays a first-class UI action.
+
+### Ask tier: terminal or human
+
+An ask-tier decision is the gray zone: a risk signal landed at or above its **ask** threshold (or a caution finding set an ask floor) but below the block threshold. `askTier` chooses what the plugin does with it.
+
+- **`"terminal"` (default).** The ask is a **deny**: the plugin rejects with a confirm-with-the-user instruction and auto-resumes the agent. This is the historical behavior.
+- **`"human"`.** Enforce mode leaves the permission request **unanswered** for the TUI: no `permission.reply`, no auto-resume. The plugin records the decision event (`decision: "ask"`, reasonCode `signal_ask_<signal>`) and appends a separate `ask` event to the diagnostics JSONL so an external notifier can page a human:
+
+  ```jsonc
+  { "event": "ask", "requestID": "…", "sessionID": "…", "action": "bash", "reasonCode": "signal_ask_exfiltration", "reason": "Signal \"exfiltration\" …" }
+  ```
+
+  The `ask` event carries **no** `command` or `resources` field, and its `reason` is run through the same secret redactor as the decision log. An info toast ("Approval needed — waiting for your decision in the TUI.") tells the operator to act.
+
+The notification is a **nudge, not an approval channel**: the plugin never replies for you, and the JSONL `ask` event cannot approve anything. Approval stays in the TUI — a human **Always allow** seeds the session cache as usual (and resets the consecutive denial count); a one-time allow or a reject just settles the request. An ask decision counts as neither a denial nor an allow, so it never moves the retry caps.
+
+**External-notifier pattern.** The plugin stays channel-agnostic and dependency-free: tail the JSONL for `ask` events and forward them to whatever you use.
+
+```sh
+tail -F ~/.opencode/calibrated-access.jsonl | while read -r line; do
+  case "$line" in *'"event":"ask"'*) printf '%s\n' "$line" | ntfy publish my-topic ;; esac
+done
+```
+
+(ntfy, Telegram, a desktop notifier, etc. — the plugin ships no notifier of its own.)
+
+**Headless caveat.** `askTier: "human"` only works in the long-lived TUI server. `opencode run` auto-rejects a `permission.asked` request immediately and opencode exposes no plugin hook to hold or claim it (see the headless auto-reject note below), so with no one answering in the TUI a human-mode ask simply stalls until that auto-reject fires. Human mode therefore cannot work headless — keep the default `"terminal"` there.
+
+Shadow mode ignores `askTier`: it keeps its projection semantics (allow + `shadow_ask`), unchanged.
 
 ### Retry caps
 
@@ -316,6 +345,7 @@ Decision events carry `"redacted": true` when the command or reason changed on t
 | `openaiModel` | `"gpt-4o-mini"` | Chat model for the `openai-compatible` provider. |
 | `openaiBaseUrl` | `"https://api.openai.com/v1"` | Base URL for the `openai-compatible` provider; `/chat/completions` is appended. |
 | `mode` | `"enforce"` | `"enforce"` denies on signals; `"shadow"` never blocks except the two always-enforced codes (`catastrophic_delete`, `explicit_user_prohibition`), only logging what it would have done. |
+| `askTier` | `"terminal"` | `"terminal"` denies an ask-tier decision with a confirm-with-the-user instruction; `"human"` (enforce mode only) leaves the request to the TUI and appends a redacted `ask` event to the diagnostics JSONL. Shadow mode ignores it. See [Ask tier](#ask-tier-terminal-or-human). |
 | `signalThresholds` | see table above | Per-signal `{ block, ask }` overrides (0–1, `ask <= block`). Unknown signal names and `user_requested` are rejected; all risk signals (including `user_prohibited`) accept overrides. |
 | `sessionApprovals` | `true` | Whether to cache approved narrow patterns per session. |
 | `contextMessageCount` | `3` | Recent user messages sent as `userContext` to the model. |

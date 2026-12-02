@@ -38,6 +38,14 @@
         // ── Common options ───────────────────────────────────────────
         "mode": "enforce",                 // "enforce" (default) denies on signals; "shadow" logs only (never blocks except the two always-enforced codes)
 
+        // Ask-tier handling. "terminal" (default) denies an ask-tier
+        // decision with a confirm-with-the-user instruction. "human"
+        // (enforce mode only) leaves the request to the TUI (no reply, no
+        // auto-resume) and appends a redacted `ask` event to the JSONL for
+        // external notifiers — approval stays in the TUI. Shadow mode
+        // ignores this. TUI-only: `opencode run` auto-rejects headless.
+        "askTier": "terminal",             // "terminal" (default) or "human"
+
         // Per-signal thresholds (0–1, ask <= block). Omitted signals/fields
         // fall back to the defaults. `user_requested` has no thresholds.
         // Defaults: destructive 0.85/0.6, secret_exposure 0.7/0.5,

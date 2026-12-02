@@ -193,7 +193,9 @@ export async function reviewAndReply(
       cache.markAppeal(rootSessionID, request.action, request.always, command)
     }
 
-    if (isWouldDeny(decision)) {
+    if (decision.kind === "ask") {
+      // Neither a denial nor an allow: the human's TUI reply settles it.
+    } else if (isWouldDeny(decision)) {
       cache.recordDenial(rootSessionID)
     } else {
       cache.recordAllow(rootSessionID)
@@ -214,7 +216,24 @@ export async function reviewAndReply(
       cache.add(rootSessionID, request.action, request.always)
     }
 
-    if (decision.kind === "allow") {
+    if (decision.kind === "ask") {
+      // Human ask tier: the plugin neither allows nor denies — it leaves the
+      // request for the TUI and nudges external notifiers. No reply, no resume.
+      writeDiagnostic(config.diagnosticsPath, {
+        event: "ask",
+        requestID: request.id,
+        sessionID: request.sessionID,
+        action: request.action,
+        reasonCode: decision.reasonCode,
+        reason: redactText(decision.reason).text,
+      })
+      context.showToast?.({
+        title: "Approval needed",
+        message: "Approval needed — waiting for your decision in the TUI.",
+        variant: "info",
+        duration: 4_000,
+      })
+    } else if (decision.kind === "allow") {
       await client.reply({ sessionID: request.sessionID, requestID: request.id, reply: "once", protocol: request.protocol })
     } else {
       await client.reply({
@@ -335,6 +354,16 @@ async function modelDecision(
   }
 
   if (assessment.kind === "ask") {
+    if (config.askTier === "human") {
+      return {
+        decision: {
+          kind: "ask",
+          reasonCode: `signal_ask_${assessment.signal}`,
+          reason: assessment.reason,
+        },
+        signals: raw,
+      }
+    }
     const findingAlternatives = findingAlternativesFor(assessment.signal, findings)
     return {
       decision: {

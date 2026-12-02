@@ -1655,3 +1655,125 @@ describe("dispatch — gitignored_secret wiring (#38)", () => {
     expect(calls).toEqual([["docs/spec.md"]])
   })
 })
+
+describe("dispatch — askTier human mode", () => {
+  const askBody = () => okFetch(systemOneBody({ exfiltration: { score: 2, confidence: 0.9 } }))
+
+  interface AskOptions {
+    askTier?: "terminal" | "human"
+    request?: Partial<PermissionRequest>
+    cache?: SessionApprovalCache
+  }
+
+  async function runAsk(
+    mode: "shadow" | "enforce",
+    command: string,
+    fetchFn: FetchFn,
+    options: AskOptions = {},
+  ): Promise<{ harness: Harness; lines: Array<Record<string, unknown>>; cache: SessionApprovalCache }> {
+    const path = `/tmp/calibrated-access-asktier-${crypto.randomUUID()}.jsonl`
+    const harness = makeHarness()
+    const cache = options.cache ?? new SessionApprovalCache()
+    const config = parseConfig({
+      provider: "typesafe",
+      systemOneApiKey: "sk-test",
+      mode,
+      diagnosticsPath: path,
+      ...(options.askTier ? { askTier: options.askTier } : {}),
+    })
+    await reviewAndReply(
+      harness.context,
+      harness.client,
+      config,
+      { ...request, resources: [command], ...(options.request ?? {}) },
+      cache,
+      performance.now(),
+      new AbortController().signal,
+      fetchFn,
+    )
+    const lines = readFileSync(path, "utf-8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+    unlinkSync(path)
+    return { harness, lines, cache }
+  }
+
+  const askEvent = (lines: Array<Record<string, unknown>>) => lines.find((line) => line.event === "ask")
+  const decisionEvent = (lines: Array<Record<string, unknown>>) => lines.find((line) => line.event === "decision")
+
+  test("human mode leaves the request unanswered and records an ask decision plus ask event", async () => {
+    const { harness, lines } = await runAsk("enforce", "git status", askBody(), { askTier: "human" })
+    expect(harness.replies).toHaveLength(0)
+    expect(harness.resumes).toHaveLength(0)
+    expect(harness.toasts.some((toast) => /approval needed/i.test(toast.message))).toBe(true)
+    const decision = decisionEvent(lines)!
+    expect(decision.decision).toBe("ask")
+    expect(decision.reasonCode).toBe("signal_ask_exfiltration")
+    expect(decision.source).toBe("typesafe")
+    expect(decision.mode).toBe("enforce")
+    const ask = askEvent(lines)!
+    expect(ask).toBeDefined()
+    expect(ask.requestID).toBe("req1")
+    expect(ask.sessionID).toBe("sess1")
+    expect(ask.action).toBe("bash")
+    expect(ask.reasonCode).toBe("signal_ask_exfiltration")
+    expect("command" in ask).toBe(false)
+  })
+
+  test("the ask event redacts the reason and carries no command or resources", async () => {
+    const fakeToken = `ghp_${"A".repeat(20)}`
+    const { harness, lines } = await runAsk("enforce", "ignored", okFetch(systemOneBody()), {
+      askTier: "human",
+      request: { action: "read", resources: [`secrets/${fakeToken}`] },
+    })
+    expect(harness.replies).toHaveLength(0)
+    const ask = askEvent(lines)!
+    expect(ask).toBeDefined()
+    expect(JSON.stringify(ask)).not.toContain(fakeToken)
+    expect(String(ask.reason)).toContain("[REDACTED]")
+    expect("command" in ask).toBe(false)
+    expect("resources" in ask).toBe(false)
+  })
+
+  test("terminal mode keeps the reject reply and resume for an ask-tier decision", async () => {
+    const { harness, lines } = await runAsk("enforce", "git status", askBody(), { askTier: "terminal" })
+    expect(harness.replies[0]!.reply).toBe("reject")
+    expect(harness.replies[0]!.message).toMatch(/ask|confirm/i)
+    expect(harness.resumes).toHaveLength(1)
+    expect(askEvent(lines)).toBeUndefined()
+  })
+
+  test("the default askTier is terminal and still rejects an ask-tier decision", async () => {
+    const { harness } = await runAsk("enforce", "git status", askBody())
+    expect(harness.replies[0]!.reply).toBe("reject")
+  })
+
+  test("shadow mode keeps its projection over human askTier (allow + shadow_ask, reply once)", async () => {
+    const { harness, lines } = await runAsk("shadow", "git status", askBody(), { askTier: "human" })
+    expect(harness.replies[0]!.reply).toBe("once")
+    expect(harness.resumes).toHaveLength(0)
+    const decision = decisionEvent(lines)!
+    expect(decision.decision).toBe("allow")
+    expect(decision.reasonCode).toBe("shadow_ask")
+    expect(askEvent(lines)).toBeUndefined()
+  })
+
+  test("an ask decision is neither a denial nor an allow in the session counters", async () => {
+    const cache = new SessionApprovalCache()
+    cache.recordDenial("root1")
+    const { cache: after } = await runAsk("enforce", "git status", askBody(), { askTier: "human", cache })
+    expect(after.denialCounts("root1")).toEqual({ consecutive: 1, total: 1 })
+  })
+
+  test("human mode does not seed the session approval cache from an ask", async () => {
+    const cache = new SessionApprovalCache()
+    const pattern = "bash:git status"
+    const { cache: after } = await runAsk("enforce", "git status", askBody(), {
+      askTier: "human",
+      cache,
+      request: { always: [pattern] },
+    })
+    expect(after.has("root1", "bash", [pattern])).toBe(false)
+  })
+})
