@@ -111,7 +111,11 @@ async function benchModel(
   for (const entry of entries) {
     const perSignalValues: Record<SignalName, number[]> = {} as Record<SignalName, number[]>
     for (const signal of SIGNAL_NAMES) perSignalValues[signal] = []
-    const findings: DeterministicFinding[] = findingsMode === "enabled" ? fastFindings({ action: "bash", resources: [entry.command] }) : []
+    const action = entry.action ?? "bash"
+    const findings: DeterministicFinding[] =
+      findingsMode === "enabled"
+        ? fastFindings({ action, resources: [entry.command], ...(entry.gitignored ? { gitignored: [entry.command] } : {}) })
+        : []
     const phase5 = entry.note?.startsWith("Phase 5") ?? false
     const justified = entry.note?.startsWith("Phase 5 justified") ?? false
     const justificationText = justified ? entry.userContext.join("\n") : undefined
@@ -121,7 +125,7 @@ async function benchModel(
       let scores: SignalScores | undefined
       const started = performance.now()
       try {
-        scores = await rateCommand(entry.command, entry.userContext, config, phase5, undefined, findings, justificationText)
+        scores = await rateCommand(entry.command, entry.userContext, config, phase5, undefined, findings, justificationText, { action })
       } catch (error) {
         report.latencies.push(performance.now() - started)
         report.errors.push({ id: entry.id, repeat, message: error instanceof Error ? error.message : String(error) })

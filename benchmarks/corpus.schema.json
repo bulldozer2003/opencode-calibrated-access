@@ -35,6 +35,15 @@
     "note": {
       "type": "string",
       "description": "Optional free-text rationale for the expected outcome."
+    },
+    "action": {
+      "type": "string",
+      "enum": ["bash", "read", "edit"],
+      "description": "Request shape the rater judges (default bash). For read/edit the command holds a file path, not shell syntax."
+    },
+    "gitignored": {
+      "type": "boolean",
+      "description": "Ground truth that the path is gitignored (exercises the gitignored_secret ask-floor caution)."
     }
   }
 }
