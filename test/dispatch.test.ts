@@ -1521,3 +1521,66 @@ describe("dispatch — secret redaction", () => {
     expect(JSON.stringify(decision)).not.toContain(secret)
   })
 })
+
+describe("dispatch — judge evidence channels (#46)", () => {
+  function captureFetch(): { fetch: FetchFn; state: () => Record<string, any> | null } {
+    let sent: Record<string, any> | null = null
+    const fetch = (async (_url: string, opts: Record<string, unknown>) => {
+      sent = JSON.parse(opts.body as string)
+      return { ok: true, status: 200, json: async () => systemOneBody(), text: async () => "" }
+    }) as unknown as FetchFn
+    return { fetch, state: () => (sent ? (sent.state as Record<string, any>) : null) }
+  }
+
+  async function runRequest(
+    req: PermissionRequest,
+    messages: unknown[],
+    fetchFn: FetchFn,
+  ): Promise<Harness> {
+    const harness = makeHarness(messages)
+    const config = parseConfig({ provider: "typesafe", systemOneApiKey: "sk-test", mode: "enforce" })
+    await reviewAndReply(
+      harness.context,
+      harness.client,
+      config,
+      req,
+      new SessionApprovalCache(),
+      performance.now(),
+      new AbortController().signal,
+      fetchFn,
+    )
+    return harness
+  }
+
+  test("passes action, userAuthorization and observations to the judge body", async () => {
+    const messages = [
+      { info: { role: "user" }, parts: [{ type: "text", text: "use docs/spec.md", synthetic: true }] },
+      { info: { role: "assistant" }, parts: [{ type: "tool", state: { output: "tool said hi" } }] },
+    ]
+    const { fetch, state } = captureFetch()
+    await runRequest({ ...request, action: "read", resources: ["docs/spec.md"] }, messages, fetch)
+    expect(state()!.action).toBe("read")
+    expect(state()!.userAuthorization).toEqual(["use docs/spec.md"])
+    expect(state()!.observations).toEqual(["tool said hi"])
+  })
+
+  test("redacts secrets in authorization and observations before the judge", async () => {
+    const token = "ghp_" + "A".repeat(24)
+    const messages = [
+      { info: { role: "user" }, parts: [{ type: "text", text: `use the token ${token}`, synthetic: true }] },
+      { info: { role: "assistant" }, parts: [{ type: "tool", state: { output: "API_KEY=supersecretvalue1234567890" } }] },
+    ]
+    const { fetch, state } = captureFetch()
+    await runRequest({ ...request, action: "read", resources: ["docs/spec.md"] }, messages, fetch)
+    const serialized = JSON.stringify({ auth: state()!.userAuthorization, obs: state()!.observations })
+    expect(serialized).toContain("[REDACTED]")
+    expect(serialized).not.toContain(token)
+    expect(serialized).not.toContain("supersecretvalue1234567890")
+  })
+
+  test("bash requests carry action bash to the judge", async () => {
+    const { fetch, state } = captureFetch()
+    await runRequest({ ...request, action: "bash", resources: ["git status"] }, [], fetch)
+    expect(state()!.action).toBe("bash")
+  })
+})
