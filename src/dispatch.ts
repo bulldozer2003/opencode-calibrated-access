@@ -9,8 +9,11 @@ import { writeDiagnostic } from "./diagnostics.ts"
 import { collectObservations, collectUserAuthorization, collectUserMessages, extractRetryJustification, lastAssistantAgent, lastBlockedCommand, latestUserRouting } from "./context.ts"
 import { alternativesFor } from "./alternatives.ts"
 import { redactText } from "./redact.ts"
+import { gitIgnoredPaths } from "./gitignore.ts"
 
 const ALWAYS_ENFORCED_POLICY_CODES = new Set(["catastrophic_delete", "explicit_user_prohibition"])
+
+const FILE_TOOL_ACTIONS = new Set(["read", "edit"])
 
 // `permission.replied` aborts an in-flight review so the plugin never replies to
 // an already-settled permission (e.g. the headless auto-reject). That abort is
@@ -36,11 +39,16 @@ export async function reviewAndReply(
   startedAt: number,
   signal: AbortSignal,
   fetchFn?: FetchFn,
+  gitIgnore: (directory: string | undefined, paths: string[]) => string[] = gitIgnoredPaths,
 ): Promise<void> {
   let routing: ResumeRouting = {}
   let rootSessionID: string | null = null
   try {
-    const findings = fastFindings({ action: request.action, resources: [...request.resources] })
+    // The gitignore lookup runs only for file-tool actions (#38): a subprocess
+    // on every bash command would be unacceptable. It is fail-open — a broken
+    // git repo must not turn every read into an ask-floor caution.
+    const gitignored = FILE_TOOL_ACTIONS.has(request.action) ? gitIgnore(context.directory, request.resources) : []
+    const findings = fastFindings({ action: request.action, resources: [...request.resources], gitignored })
     const hard = findings.find((finding) => finding.severity === "hard")
     if (hard) {
       // The only `hard` finding is catastrophic_delete, an always-enforced code,

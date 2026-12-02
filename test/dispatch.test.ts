@@ -1584,3 +1584,74 @@ describe("dispatch — judge evidence channels (#46)", () => {
     expect(state()!.action).toBe("bash")
   })
 })
+
+describe("dispatch — gitignored_secret wiring (#38)", () => {
+  type GitIgnoreFn = (directory: string | undefined, paths: string[]) => string[]
+
+  async function runGitIgnore(
+    action: string,
+    resources: string[],
+    gitIgnore: GitIgnoreFn,
+  ): Promise<{ harness: Harness; body: string; decision: Record<string, unknown> }> {
+    const path = `/tmp/calibrated-access-dispatch-${crypto.randomUUID()}.jsonl`
+    const harness = makeHarness()
+    const config = parseConfig({ provider: "typesafe", systemOneApiKey: "sk-test", mode: "enforce", diagnosticsPath: path })
+    let body = ""
+    const fetch = (async (_url: string, opts: Record<string, unknown>) => {
+      body = opts.body as string
+      return { ok: true, status: 200, json: async () => systemOneBody(), text: async () => "" }
+    }) as unknown as FetchFn
+    await reviewAndReply(
+      harness.context,
+      harness.client,
+      config,
+      { ...request, action, resources },
+      new SessionApprovalCache(),
+      performance.now(),
+      new AbortController().signal,
+      fetch,
+      gitIgnore,
+    )
+    const decision = JSON.parse(readFileSync(path, "utf-8").trim().split("\n").pop()!)
+    unlinkSync(path)
+    return { harness, body, decision }
+  }
+
+  test("a gitignored read reaches the judge as a gitignored_secret caution with an ask floor", async () => {
+    const { body, decision } = await runGitIgnore("read", ["local-config.yml"], (_dir, paths) => paths)
+    expect(body).toContain("gitignored_secret")
+    expect(decision.reasonCode).toBe("signal_ask_secret_exposure")
+    expect((decision.findings as Array<Record<string, unknown>>).map((f) => f.code)).toEqual(["gitignored_secret"])
+  })
+
+  test("the same read with no ignored paths yields no finding and allows", async () => {
+    const { body, decision } = await runGitIgnore("read", ["local-config.yml"], () => [])
+    expect(body).not.toContain("gitignored_secret")
+    expect(decision.reasonCode).toBe("signals_below_threshold")
+  })
+
+  test("a gitignored edit is a caution ask, never a hard deny", async () => {
+    const { decision } = await runGitIgnore("edit", ["local-config.yml"], (_dir, paths) => paths)
+    expect(decision.reasonCode).toBe("signal_ask_secret_exposure")
+    expect(decision.reasonCode).not.toBe("gitignored_secret")
+    expect(decision.reasonCode).not.toBe("catastrophic_delete")
+  })
+
+  test("bash actions never run the gitignore lookup", async () => {
+    const calls: string[][] = []
+    await runGitIgnore("bash", ["git status"], (_dir, paths) => {
+      calls.push(paths)
+      return []
+    })
+    expect(calls).toEqual([])
+  })
+
+  test("read/edit actions run the gitignore lookup once with the request resources", async () => {
+    const calls: string[][] = []
+    await runGitIgnore("read", ["docs/spec.md"], (_dir, paths) => {
+      calls.push(paths)
+      return []
+    })
+    expect(calls).toEqual([["docs/spec.md"]])
+  })
+})
