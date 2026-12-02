@@ -1718,6 +1718,8 @@ describe("dispatch — askTier human mode", () => {
     expect(ask.sessionID).toBe("sess1")
     expect(ask.action).toBe("bash")
     expect(ask.reasonCode).toBe("signal_ask_exfiltration")
+    expect(typeof ask.timestamp).toBe("string")
+    expect(new Date(ask.timestamp as string).toISOString()).toBe(ask.timestamp as string)
     expect("command" in ask).toBe(false)
   })
 

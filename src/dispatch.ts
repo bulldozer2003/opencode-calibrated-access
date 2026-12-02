@@ -221,6 +221,7 @@ export async function reviewAndReply(
       // request for the TUI and nudges external notifiers. No reply, no resume.
       writeDiagnostic(config.diagnosticsPath, {
         event: "ask",
+        timestamp: new Date().toISOString(),
         requestID: request.id,
         sessionID: request.sessionID,
         action: request.action,

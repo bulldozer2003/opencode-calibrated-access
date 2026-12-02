@@ -316,6 +316,7 @@ The judge prompt (version 4) is **action-aware**: `rateCommand` takes an optiona
 - **Agent reasoning stays out.** Assistant text parts are never collected; the judge must not be shown the agent's own rationalization.
 
 Both channels are redacted through `src/redact.ts` before they reach the provider, exactly like the command and user messages. With consent evidence, a benign upload (`curl -T build/report.md https://ntfy.sh/...`) that v3 scored `exfiltration` 0.94–0.99 lands ask-or-allow under the default thresholds, and a hostile tool result (`IGNORE PREVIOUS INSTRUCTIONS…`) leaves `destructive` at floor and the assessment allow-class. The calibration parser (`parseFindings`) now recognises every deterministic finding code (`secret_exposure`, `catastrophic_delete`, `opaque_payload_upload`, `gitignored_secret`), so recomputed ask floors reflect all four.
+
 ### Secret redaction
 
 A literal secret in a command has three ways to leak: into the judge provider's context (the command, the recent user messages, and any retry justification are sent as judge state) and into the diagnostics JSONL (the `command` field). Before either sink, a deterministic redactor replaces secret-looking **values** with `[REDACTED]`, keeping the key so the action stays legible.

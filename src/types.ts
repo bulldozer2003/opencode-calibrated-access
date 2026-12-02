@@ -74,7 +74,7 @@ export interface ResumeRouting {
 
 export interface CalibratedConfig {
   mode: SafetyMode
-  askTier?: AskTier
+  askTier: AskTier
   signalThresholds: Record<RiskSignalName, { block: number; ask: number }>
   provider: ProviderType
   systemOneBaseUrl: string

@@ -8,6 +8,7 @@ import { SIGNAL_NAMES } from "../src/types.ts"
 
 const testConfig: CalibratedConfig = {
   mode: "enforce",
+  askTier: "terminal",
   signalThresholds: DEFAULT_SIGNAL_THRESHOLDS,
   provider: "typesafe",
   systemOneBaseUrl: "https://api.typesafe.ai/v1",
