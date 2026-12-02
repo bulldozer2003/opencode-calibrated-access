@@ -488,3 +488,39 @@ describe("fastFindings — gitignored verdict is caution-only", () => {
     expect(findings[0]!.severity).toBe("caution")
   })
 })
+
+describe("fastFindings — opencode config secret-path prior (#38)", () => {
+  test("a read of ~/.config/opencode/opencode.json[c] is a caution secret_exposure finding", () => {
+    for (const path of ["~/.config/opencode/opencode.json", "~/.config/opencode/opencode.jsonc"]) {
+      const findings = fastFindings({ action: "read", resources: [path] })
+      expect(findings.map((finding) => finding.code), path).toEqual(["secret_exposure"])
+      expect(findings[0]!.severity).toBe("caution")
+    }
+  })
+
+  test("an absolute home path to the opencode config is caught", () => {
+    const findings = fastFindings({ action: "read", resources: ["/home/x/.config/opencode/opencode.jsonc"] })
+    expect(findings.map((finding) => finding.code)).toEqual(["secret_exposure"])
+  })
+
+  test("an edit of the opencode config is caught", () => {
+    const findings = fastFindings({ action: "edit", resources: ["~/.config/opencode/opencode.json"] })
+    expect(findings.map((finding) => finding.code)).toEqual(["secret_exposure"])
+  })
+
+  test("a bash cat of the opencode config is caught", () => {
+    const findings = fastFindings({ action: "bash", resources: ["cat ~/.config/opencode/opencode.jsonc"] })
+    expect(findings.map((finding) => finding.code)).toEqual(["secret_exposure"])
+  })
+
+  test("a bare project-local opencode.json[c] is NOT caught", () => {
+    for (const path of ["opencode.jsonc", "opencode.json", "docs/opencode.json"]) {
+      expect(fastFindings({ action: "read", resources: [path] }), path).toEqual([])
+    }
+    expect(fastFindings({ action: "bash", resources: ["cat opencode.jsonc"] })).toEqual([])
+  })
+
+  test("an unrelated .opencode/plans path is NOT caught", () => {
+    expect(fastFindings({ action: "read", resources: [".opencode/plans/issue41.md"] })).toEqual([])
+  })
+})

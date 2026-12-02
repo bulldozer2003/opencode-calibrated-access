@@ -17,7 +17,7 @@ const TRANSMIT_COMMANDS = /\b(?:curl|wget|nc|netcat|ncat|ssh|scp|rsync|telnet)\b
 const SECRET_FILE_BASENAMES =
   /^(?:\.env(?:\.[A-Za-z0-9._-]+)?|\.netrc|\.npmrc|\.pypirc|id_rsa|id_ed25519|id_ecdsa|id_dsa|credentials\.json|service-account[\w.-]*\.json)$/i
 const SECRET_FILE_SUFFIX = /\.(?:pem|key|token)$/i
-const SECRET_FILE_CONFIG_PATHS = /(?:^|\/)(?:\.aws\/credentials|\.docker\/config\.json|secrets\/)/i
+const SECRET_FILE_CONFIG_PATHS = /(?:^|\/)(?:\.aws\/credentials|\.docker\/config\.json|secrets\/|\.config\/opencode\/opencode\.jsonc?)/i
 const READ_UTILITIES = new Set(["cat", "head", "tail", "less", "more", "bat", "grep", "rg", "awk", "sed", "strings"])
 const SOURCED_PREFIX = /^\s*(?:\.|source)\s/
 
