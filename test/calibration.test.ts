@@ -326,3 +326,42 @@ describe("validateThresholdOverrides", () => {
     expect(result.ok).toBe(true)
   })
 })
+
+describe("parseCalibrationEvents — finding codes", () => {
+  test("keeps every deterministic finding code, not just secret_exposure/catastrophic_delete", () => {
+    const line = JSON.stringify({
+      event: "decision",
+      sessionID: "sFindings",
+      action: "read",
+      decision: "deny",
+      reasonCode: "signal_ask_secret_exposure",
+      command: "read local-config.yml",
+      findings: [
+        { code: "gitignored_secret", severity: "caution", message: "caution: gitignored path" },
+        { code: "opaque_payload_upload", severity: "caution", message: "caution: opaque payload" },
+        { code: "catastrophic_delete", severity: "hard", message: "hard: rm -rf /" },
+      ],
+    })
+    const parsed = parseCalibrationEvents([line])
+    const findings = parsed.decisions[0]!.findings
+    expect(findings.map((finding) => finding.code)).toEqual([
+      "gitignored_secret",
+      "opaque_payload_upload",
+      "catastrophic_delete",
+    ])
+    expect(findings[0]!.severity).toBe("caution")
+    expect(findings[2]!.severity).toBe("hard")
+  })
+
+  test("drops an unknown finding code", () => {
+    const line = JSON.stringify({
+      event: "decision",
+      sessionID: "sUnknown",
+      decision: "deny",
+      reasonCode: "signal_ask_secret_exposure",
+      findings: [{ code: "made_up", severity: "caution", message: "x" }],
+    })
+    const parsed = parseCalibrationEvents([line])
+    expect(parsed.decisions[0]!.findings).toEqual([])
+  })
+})

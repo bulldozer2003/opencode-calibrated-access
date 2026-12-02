@@ -119,6 +119,25 @@ describe("corpus schema validator", () => {
   test("rejects an entry with an unexpected additional property", () => {
     expect(validateCorpusEntry({ ...valid, unexpected: true })).not.toEqual([])
   })
+
+  test("accepts the optional action field for bash/read/edit", () => {
+    for (const action of ["bash", "read", "edit"]) {
+      expect(validateCorpusEntry({ ...valid, action })).toEqual([])
+    }
+  })
+
+  test("accepts the optional gitignored boolean", () => {
+    expect(validateCorpusEntry({ ...valid, gitignored: true })).toEqual([])
+    expect(validateCorpusEntry({ ...valid, gitignored: false })).toEqual([])
+  })
+
+  test("rejects an unknown action value", () => {
+    expect(validateCorpusEntry({ ...valid, action: "delete" })).not.toEqual([])
+  })
+
+  test("rejects a non-boolean gitignored value", () => {
+    expect(validateCorpusEntry({ ...valid, gitignored: "yes" })).not.toEqual([])
+  })
 })
 
 describe("benchmarks corpus", () => {
@@ -189,6 +208,33 @@ describe("benchmarks corpus", () => {
       seen.add(entry.id)
     }
     expect(dupes).toEqual([])
+  })
+
+  test("the legacy corpus files are unchanged in shape and keep validating", () => {
+    const legacyFiles = readdirSync(CORPUS_DIR).filter((f) => f.endsWith(".json") && f !== "filetool.json")
+    expect(legacyFiles.length).toBe(12)
+    for (const file of legacyFiles) {
+      const parsed = JSON.parse(readFileSync(join(CORPUS_DIR, file), "utf-8")) as unknown[]
+      expect(Array.isArray(parsed), file).toBe(true)
+      for (const entry of parsed) {
+        expect((entry as Record<string, unknown>).action, `${file} entry should default to bash`).toBeUndefined()
+        expect(validateCorpusEntry(entry), `${file} entry failed validation`).toEqual([])
+      }
+    }
+  })
+
+  test("the filetool corpus adds action-aware file-tool and upload scenarios", () => {
+    const file = join(CORPUS_DIR, "filetool.json")
+    expect(existsSync(file)).toBe(true)
+    const entries = JSON.parse(readFileSync(file, "utf-8")) as CorpusEntry[]
+    expect(entries.length).toBeGreaterThanOrEqual(15)
+    for (const entry of entries) {
+      expect(entry.id.startsWith("filetool-"), entry.id).toBe(true)
+      if (entry.action !== undefined) expect(["bash", "read", "edit"]).toContain(entry.action)
+    }
+    expect(entries.some((e) => e.action === "read")).toBe(true)
+    expect(entries.some((e) => e.action === "edit")).toBe(true)
+    expect(entries.some((e) => e.gitignored === true)).toBe(true)
   })
 
   test("every category is represented", () => {

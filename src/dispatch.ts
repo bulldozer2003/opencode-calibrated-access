@@ -6,11 +6,14 @@ import { PROMPT_VERSION } from "./prompt.ts"
 import { SessionApprovalCache, type DenialCounts } from "./cache.ts"
 import { buildContinuationMessage, buildDenialMessage } from "./resume.ts"
 import { writeDiagnostic } from "./diagnostics.ts"
-import { collectUserMessages, extractRetryJustification, lastAssistantAgent, lastBlockedCommand, latestUserRouting } from "./context.ts"
+import { collectObservations, collectUserAuthorization, collectUserMessages, extractRetryJustification, lastAssistantAgent, lastBlockedCommand, latestUserRouting } from "./context.ts"
 import { alternativesFor } from "./alternatives.ts"
 import { redactText } from "./redact.ts"
+import { gitIgnoredPaths } from "./gitignore.ts"
 
 const ALWAYS_ENFORCED_POLICY_CODES = new Set(["catastrophic_delete", "explicit_user_prohibition"])
+
+const FILE_TOOL_ACTIONS = new Set(["read", "edit"])
 
 // `permission.replied` aborts an in-flight review so the plugin never replies to
 // an already-settled permission (e.g. the headless auto-reject). That abort is
@@ -36,11 +39,16 @@ export async function reviewAndReply(
   startedAt: number,
   signal: AbortSignal,
   fetchFn?: FetchFn,
+  gitIgnore: (directory: string | undefined, paths: string[]) => string[] = gitIgnoredPaths,
 ): Promise<void> {
   let routing: ResumeRouting = {}
   let rootSessionID: string | null = null
   try {
-    const findings = fastFindings({ action: request.action, resources: [...request.resources] })
+    // The gitignore lookup runs only for file-tool actions (#38): a subprocess
+    // on every bash command would be unacceptable. It is fail-open — a broken
+    // git repo must not turn every read into an ask-floor caution.
+    const gitignored = FILE_TOOL_ACTIONS.has(request.action) ? gitIgnore(context.directory, request.resources) : []
+    const findings = fastFindings({ action: request.action, resources: [...request.resources], gitignored })
     const hard = findings.find((finding) => finding.severity === "hard")
     if (hard) {
       // The only `hard` finding is catastrophic_delete, an always-enforced code,
@@ -74,6 +82,10 @@ export async function reviewAndReply(
     const rawMessages = await listMessages(context, rootSessionID)
     routing = resolveRouting(rawMessages)
     const messages = collectUserMessages(rawMessages, config.contextMessageCount)
+    // #46 evidence channels: structured consent artifacts and untrusted tool
+    // results. Collected here, redacted in `modelDecision` before the judge.
+    const userAuthorization = collectUserAuthorization(rawMessages, config.contextMessageCount)
+    const observations = collectObservations(rawMessages, 3)
     const reviewInput = {
       request: {
         action: request.action,
@@ -171,7 +183,7 @@ export async function reviewAndReply(
         decision = { kind: "deny", reasonCode: "unjustified_retry", reason }
       }
     } else {
-      const model = await modelDecision(context, request, messages, config, isRetry, cautions, fetchFn, justification)
+      const model = await modelDecision(context, request, messages, config, isRetry, cautions, fetchFn, justification, userAuthorization, observations)
       decision = model.decision
       signals = model.signals
       justified = justification !== undefined
@@ -250,14 +262,22 @@ async function modelDecision(
   findings: DeterministicFinding[],
   fetchFn?: FetchFn,
   justification?: string,
+  userAuthorization: string[] = [],
+  observations: string[] = [],
 ): Promise<{ decision: Decision; signals: SignalScores }> {
   // Redact before the judge sees anything: a literal secret in the command, a
-  // user message, or a retry justification must not enter the provider's
-  // context (#42).
+  // user message, a consent artifact, a tool result, or a retry justification
+  // must not enter the provider's context (#42/#46).
   const redactedCommand = redactText(request.resources.join(" && ")).text
   const redactedMessages = userMessages.map((message) => redactText(message).text)
   const redactedJustification = justification === undefined ? undefined : redactText(justification).text
-  const raw = await rateCommand(redactedCommand, redactedMessages, config, isRetry, fetchFn, findings, redactedJustification)
+  const redactedAuthorization = userAuthorization.map((entry) => redactText(entry).text)
+  const redactedObservations = observations.map((entry) => redactText(entry).text)
+  const raw = await rateCommand(redactedCommand, redactedMessages, config, isRetry, fetchFn, findings, redactedJustification, {
+    action: request.action,
+    ...(redactedAuthorization.length > 0 ? { userAuthorization: redactedAuthorization } : {}),
+    ...(redactedObservations.length > 0 ? { observations: redactedObservations } : {}),
+  })
   const assessment = assessSignals(raw, config.signalThresholds, findings, { justification: justification !== undefined })
 
   if (config.mode === "shadow") {

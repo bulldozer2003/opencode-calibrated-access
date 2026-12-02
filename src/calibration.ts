@@ -588,14 +588,21 @@ function parseSignals(value: unknown): SignalMap {
   return signals
 }
 
+const FINDING_CODES = new Set<DeterministicFinding["code"]>([
+  "secret_exposure",
+  "catastrophic_delete",
+  "opaque_payload_upload",
+  "gitignored_secret",
+])
+
 function parseFindings(value: unknown): DeterministicFinding[] {
   if (!Array.isArray(value)) return []
   const findings: DeterministicFinding[] = []
   for (const item of value) {
     if (!isRecord(item)) continue
-    if (item.code !== "secret_exposure" && item.code !== "catastrophic_delete") continue
+    if (typeof item.code !== "string" || !FINDING_CODES.has(item.code as DeterministicFinding["code"])) continue
     findings.push({
-      code: item.code,
+      code: item.code as DeterministicFinding["code"],
       severity: item.severity === "hard" ? "hard" : "caution",
       message: typeof item.message === "string" ? item.message : "",
     })

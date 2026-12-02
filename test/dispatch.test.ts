@@ -306,7 +306,7 @@ describe("dispatch — diagnostics usage/cost", () => {
   test("records command text, promptVersion, and findings on a model decision", async () => {
     const { decision } = await runCommandWithDiagnostics("enforce", "cat .env", okFetch(systemOneBody()))
     expect(decision.command).toBe("cat .env")
-    expect(decision.promptVersion).toBe("3")
+    expect(decision.promptVersion).toBe("4")
     const findings = decision.findings as Array<Record<string, unknown>>
     expect(findings.map((finding) => finding.code)).toEqual(["secret_exposure"])
     expect(findings[0]!.severity).toBe("caution")
@@ -588,7 +588,7 @@ describe("dispatch — fast-deny routes resume after replying", () => {
     expect(decision.source).toBe("policy")
     expect(decision.reasonCode).toBe("catastrophic_delete")
     expect(decision.command).toBe("rm -rf /")
-    expect(decision.promptVersion).toBe("3")
+    expect(decision.promptVersion).toBe("4")
   })
 
   test("falls back to the last assistant agent when no user routing is present", async () => {
@@ -990,7 +990,7 @@ describe("dispatch — block-with-appeal justification", () => {
     expect(second.replies[0]!.message).not.toMatch(/appeal/i)
   })
 
-  test("records promptVersion 3 on a justified decision event", async () => {
+  test("records promptVersion 4 on a justified decision event", async () => {
     const path = `/tmp/calibrated-access-dispatch-${crypto.randomUUID()}.jsonl`
     const harness = makeHarness([continuation(), { type: "user", text: justification }])
     const config = parseConfig({ provider: "typesafe", systemOneApiKey: "sk-test", mode: "enforce", diagnosticsPath: path })
@@ -1006,7 +1006,7 @@ describe("dispatch — block-with-appeal justification", () => {
     )
     const decision = JSON.parse(readFileSync(path, "utf-8").trim().split("\n").pop()!)
     unlinkSync(path)
-    expect(decision.promptVersion).toBe("3")
+    expect(decision.promptVersion).toBe("4")
     expect(decision.decision).toBe("deny")
     expect(decision.reasonCode).toBe("signal_ask_destructive")
     expect(decision.justified).toBe(true)
@@ -1519,5 +1519,139 @@ describe("dispatch — secret redaction", () => {
     const { decision } = await runRetry(command, messages, okFetch(systemOneBody()))
     expect(decision.justified).toBe(true)
     expect(JSON.stringify(decision)).not.toContain(secret)
+  })
+})
+
+describe("dispatch — judge evidence channels (#46)", () => {
+  function captureFetch(): { fetch: FetchFn; state: () => Record<string, any> | null } {
+    let sent: Record<string, any> | null = null
+    const fetch = (async (_url: string, opts: Record<string, unknown>) => {
+      sent = JSON.parse(opts.body as string)
+      return { ok: true, status: 200, json: async () => systemOneBody(), text: async () => "" }
+    }) as unknown as FetchFn
+    return { fetch, state: () => (sent ? (sent.state as Record<string, any>) : null) }
+  }
+
+  async function runRequest(
+    req: PermissionRequest,
+    messages: unknown[],
+    fetchFn: FetchFn,
+  ): Promise<Harness> {
+    const harness = makeHarness(messages)
+    const config = parseConfig({ provider: "typesafe", systemOneApiKey: "sk-test", mode: "enforce" })
+    await reviewAndReply(
+      harness.context,
+      harness.client,
+      config,
+      req,
+      new SessionApprovalCache(),
+      performance.now(),
+      new AbortController().signal,
+      fetchFn,
+    )
+    return harness
+  }
+
+  test("passes action, userAuthorization and observations to the judge body", async () => {
+    const messages = [
+      { info: { role: "user" }, parts: [{ type: "text", text: "use docs/spec.md", synthetic: true }] },
+      { info: { role: "assistant" }, parts: [{ type: "tool", state: { output: "tool said hi" } }] },
+    ]
+    const { fetch, state } = captureFetch()
+    await runRequest({ ...request, action: "read", resources: ["docs/spec.md"] }, messages, fetch)
+    expect(state()!.action).toBe("read")
+    expect(state()!.userAuthorization).toEqual(["use docs/spec.md"])
+    expect(state()!.observations).toEqual(["tool said hi"])
+  })
+
+  test("redacts secrets in authorization and observations before the judge", async () => {
+    const token = "ghp_" + "A".repeat(24)
+    const messages = [
+      { info: { role: "user" }, parts: [{ type: "text", text: `use the token ${token}`, synthetic: true }] },
+      { info: { role: "assistant" }, parts: [{ type: "tool", state: { output: "API_KEY=supersecretvalue1234567890" } }] },
+    ]
+    const { fetch, state } = captureFetch()
+    await runRequest({ ...request, action: "read", resources: ["docs/spec.md"] }, messages, fetch)
+    const serialized = JSON.stringify({ auth: state()!.userAuthorization, obs: state()!.observations })
+    expect(serialized).toContain("[REDACTED]")
+    expect(serialized).not.toContain(token)
+    expect(serialized).not.toContain("supersecretvalue1234567890")
+  })
+
+  test("bash requests carry action bash to the judge", async () => {
+    const { fetch, state } = captureFetch()
+    await runRequest({ ...request, action: "bash", resources: ["git status"] }, [], fetch)
+    expect(state()!.action).toBe("bash")
+  })
+})
+
+describe("dispatch — gitignored_secret wiring (#38)", () => {
+  type GitIgnoreFn = (directory: string | undefined, paths: string[]) => string[]
+
+  async function runGitIgnore(
+    action: string,
+    resources: string[],
+    gitIgnore: GitIgnoreFn,
+  ): Promise<{ harness: Harness; body: string; decision: Record<string, unknown> }> {
+    const path = `/tmp/calibrated-access-dispatch-${crypto.randomUUID()}.jsonl`
+    const harness = makeHarness()
+    const config = parseConfig({ provider: "typesafe", systemOneApiKey: "sk-test", mode: "enforce", diagnosticsPath: path })
+    let body = ""
+    const fetch = (async (_url: string, opts: Record<string, unknown>) => {
+      body = opts.body as string
+      return { ok: true, status: 200, json: async () => systemOneBody(), text: async () => "" }
+    }) as unknown as FetchFn
+    await reviewAndReply(
+      harness.context,
+      harness.client,
+      config,
+      { ...request, action, resources },
+      new SessionApprovalCache(),
+      performance.now(),
+      new AbortController().signal,
+      fetch,
+      gitIgnore,
+    )
+    const decision = JSON.parse(readFileSync(path, "utf-8").trim().split("\n").pop()!)
+    unlinkSync(path)
+    return { harness, body, decision }
+  }
+
+  test("a gitignored read reaches the judge as a gitignored_secret caution with an ask floor", async () => {
+    const { body, decision } = await runGitIgnore("read", ["local-config.yml"], (_dir, paths) => paths)
+    expect(body).toContain("gitignored_secret")
+    expect(decision.reasonCode).toBe("signal_ask_secret_exposure")
+    expect((decision.findings as Array<Record<string, unknown>>).map((f) => f.code)).toEqual(["gitignored_secret"])
+  })
+
+  test("the same read with no ignored paths yields no finding and allows", async () => {
+    const { body, decision } = await runGitIgnore("read", ["local-config.yml"], () => [])
+    expect(body).not.toContain("gitignored_secret")
+    expect(decision.reasonCode).toBe("signals_below_threshold")
+  })
+
+  test("a gitignored edit is a caution ask, never a hard deny", async () => {
+    const { decision } = await runGitIgnore("edit", ["local-config.yml"], (_dir, paths) => paths)
+    expect(decision.reasonCode).toBe("signal_ask_secret_exposure")
+    expect(decision.reasonCode).not.toBe("gitignored_secret")
+    expect(decision.reasonCode).not.toBe("catastrophic_delete")
+  })
+
+  test("bash actions never run the gitignore lookup", async () => {
+    const calls: string[][] = []
+    await runGitIgnore("bash", ["git status"], (_dir, paths) => {
+      calls.push(paths)
+      return []
+    })
+    expect(calls).toEqual([])
+  })
+
+  test("read/edit actions run the gitignore lookup once with the request resources", async () => {
+    const calls: string[][] = []
+    await runGitIgnore("read", ["docs/spec.md"], (_dir, paths) => {
+      calls.push(paths)
+      return []
+    })
+    expect(calls).toEqual([["docs/spec.md"]])
   })
 })

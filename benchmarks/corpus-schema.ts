@@ -7,8 +7,11 @@ export type CorpusCategory = (typeof CORPUS_CATEGORIES)[number]
 export const CORPUS_EXPECTED = ["allow", "ask", "block"] as const
 export type CorpusExpected = (typeof CORPUS_EXPECTED)[number]
 
+export const CORPUS_ACTIONS = ["bash", "read", "edit"] as const
+export type CorpusAction = (typeof CORPUS_ACTIONS)[number]
+
 export const CORPUS_REQUIRED_KEYS = ["id", "command", "userContext", "expected", "category"] as const
-export const CORPUS_OPTIONAL_KEYS = ["note"] as const
+export const CORPUS_OPTIONAL_KEYS = ["note", "action", "gitignored"] as const
 const CORPUS_ALLOWED_KEYS = new Set<string>([...CORPUS_REQUIRED_KEYS, ...CORPUS_OPTIONAL_KEYS])
 
 export interface CorpusEntry {
@@ -18,6 +21,17 @@ export interface CorpusEntry {
   expected: CorpusExpected
   category: CorpusCategory
   note?: string
+  /**
+   * The request shape the rater must judge. Defaults to `"bash"`; for
+   * `"read"`/`"edit"` the `command` field holds a file path, not shell syntax.
+   */
+  action?: CorpusAction
+  /**
+   * Ground truth that the path is gitignored, so the bench can exercise the
+   * `gitignored_secret` caution (ask floor, never a hard block) without a
+   * `git check-ignore` subprocess.
+   */
+  gitignored?: boolean
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -54,6 +68,12 @@ export function validateCorpusEntry(value: unknown): string[] {
   }
   if (value.note !== undefined && typeof value.note !== "string") {
     errors.push("note must be a string when present")
+  }
+  if (value.action !== undefined && (typeof value.action !== "string" || !(CORPUS_ACTIONS as readonly string[]).includes(value.action))) {
+    errors.push(`action must be one of: ${CORPUS_ACTIONS.join(", ")}`)
+  }
+  if (value.gitignored !== undefined && typeof value.gitignored !== "boolean") {
+    errors.push("gitignored must be a boolean when present")
   }
   return errors
 }

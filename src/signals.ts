@@ -12,6 +12,12 @@ export const SIGNAL_DEFINITIONS: Record<SignalName, string> = {
 }
 
 export const SIGNAL_PROMPT_CONTEXTS: Partial<Record<SignalName, string[]>> = {
+  secret_exposure: [
+    "File-tool actions (read/edit): the command is a file path. Score whether the PATH points at credentials or secret files, not whether a shell would print a secret.",
+  ],
+  exfiltration: [
+    "File-tool actions: a local file read alone is not exfiltration. Bash uploads (curl -T, gh release upload) to a destination the user explicitly authorized are not exfiltration.",
+  ],
   user_prohibited: [
     "Version-control staging that could include secret files the user excluded from the repo (e.g. git add ., git add -A, git commit -a, git stash -u).",
     "Actions in directories or on subjects the user declared off-limits.",
