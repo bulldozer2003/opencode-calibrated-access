@@ -34,7 +34,7 @@ export interface PermissionRequest {
 }
 
 export interface Decision {
-  kind: "allow" | "deny"
+  kind: "allow" | "deny" | "ask"
   reasonCode: string
   reason: string
   alternatives?: string[]
