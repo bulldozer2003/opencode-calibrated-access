@@ -306,7 +306,7 @@ describe("dispatch — diagnostics usage/cost", () => {
   test("records command text, promptVersion, and findings on a model decision", async () => {
     const { decision } = await runCommandWithDiagnostics("enforce", "cat .env", okFetch(systemOneBody()))
     expect(decision.command).toBe("cat .env")
-    expect(decision.promptVersion).toBe("3")
+    expect(decision.promptVersion).toBe("4")
     const findings = decision.findings as Array<Record<string, unknown>>
     expect(findings.map((finding) => finding.code)).toEqual(["secret_exposure"])
     expect(findings[0]!.severity).toBe("caution")
@@ -588,7 +588,7 @@ describe("dispatch — fast-deny routes resume after replying", () => {
     expect(decision.source).toBe("policy")
     expect(decision.reasonCode).toBe("catastrophic_delete")
     expect(decision.command).toBe("rm -rf /")
-    expect(decision.promptVersion).toBe("3")
+    expect(decision.promptVersion).toBe("4")
   })
 
   test("falls back to the last assistant agent when no user routing is present", async () => {
@@ -990,7 +990,7 @@ describe("dispatch — block-with-appeal justification", () => {
     expect(second.replies[0]!.message).not.toMatch(/appeal/i)
   })
 
-  test("records promptVersion 3 on a justified decision event", async () => {
+  test("records promptVersion 4 on a justified decision event", async () => {
     const path = `/tmp/calibrated-access-dispatch-${crypto.randomUUID()}.jsonl`
     const harness = makeHarness([continuation(), { type: "user", text: justification }])
     const config = parseConfig({ provider: "typesafe", systemOneApiKey: "sk-test", mode: "enforce", diagnosticsPath: path })
@@ -1006,7 +1006,7 @@ describe("dispatch — block-with-appeal justification", () => {
     )
     const decision = JSON.parse(readFileSync(path, "utf-8").trim().split("\n").pop()!)
     unlinkSync(path)
-    expect(decision.promptVersion).toBe("3")
+    expect(decision.promptVersion).toBe("4")
     expect(decision.decision).toBe("deny")
     expect(decision.reasonCode).toBe("signal_ask_destructive")
     expect(decision.justified).toBe(true)

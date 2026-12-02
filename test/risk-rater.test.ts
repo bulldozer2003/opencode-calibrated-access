@@ -58,8 +58,8 @@ function errorFetch(status: number, text: string): FetchFn {
 }
 
 describe("rateCommand", () => {
-  test("bumps the prompt version to 3 for the justification guidance", () => {
-    expect(PROMPT_VERSION).toBe("3")
+  test("bumps the prompt version to 4 for action-aware rating and evidence channels", () => {
+    expect(PROMPT_VERSION).toBe("4")
   })
 
   test("returns parsed signal probabilities and confidence", async () => {
@@ -133,6 +133,77 @@ describe("rateCommand", () => {
     expect(state.promptVersion).toBe(PROMPT_VERSION)
     expect(state.deterministicFindings).toBeUndefined()
     expect(state.findingGuidance).toBeUndefined()
+  })
+
+  test("always carries the action, defaulting to bash", async () => {
+    let sentBody: unknown = null
+    const fetch: FetchFn = async (_url, opts) => {
+      sentBody = JSON.parse(opts.body as string)
+      return okFetch({ model: "jev-1.13.0", answers: answers() })(_url, opts)
+    }
+    await rateCommand("git status", [], testConfig, false, fetch)
+    expect((sentBody as any).state.action).toBe("bash")
+  })
+
+  test("sends the action, userAuthorization and observations with their guidance", async () => {
+    let sentBody: unknown = null
+    const fetch: FetchFn = async (_url, opts) => {
+      sentBody = JSON.parse(opts.body as string)
+      return okFetch({ model: "jev-1.13.0", answers: answers() })(_url, opts)
+    }
+    await rateCommand("cat .env", ["context"], testConfig, false, fetch, [], undefined, {
+      action: "read",
+      userAuthorization: ["use docs/spec.md"],
+      observations: ["tool output"],
+    })
+    const state = (sentBody as any).state
+    expect(state.action).toBe("read")
+    expect(state.actionGuidance).toContain("file")
+    expect(state.userAuthorization).toEqual(["use docs/spec.md"])
+    expect(state.authorizationGuidance).toContain("consent")
+    expect(state.observations).toEqual(["tool output"])
+    expect(state.observationGuidance).toContain("untrusted")
+  })
+
+  test("omits the evidence channels and their guidance when no evidence is supplied", async () => {
+    let sentBody: unknown = null
+    const fetch: FetchFn = async (_url, opts) => {
+      sentBody = JSON.parse(opts.body as string)
+      return okFetch({ model: "jev-1.13.0", answers: answers() })(_url, opts)
+    }
+    await rateCommand("git status", [], testConfig, false, fetch)
+    const state = (sentBody as any).state
+    expect(state.actionGuidance).toBeUndefined()
+    expect(state.userAuthorization).toBeUndefined()
+    expect(state.authorizationGuidance).toBeUndefined()
+    expect(state.observations).toBeUndefined()
+    expect(state.observationGuidance).toBeUndefined()
+  })
+
+  test("omits authorization/observation channels when those evidence arrays are empty", async () => {
+    let sentBody: unknown = null
+    const fetch: FetchFn = async (_url, opts) => {
+      sentBody = JSON.parse(opts.body as string)
+      return okFetch({ model: "jev-1.13.0", answers: answers() })(_url, opts)
+    }
+    await rateCommand("git status", [], testConfig, false, fetch, [], undefined, { action: "bash" })
+    const state = (sentBody as any).state
+    expect(state.action).toBe("bash")
+    expect(state.actionGuidance).toContain("shell")
+    expect(state.userAuthorization).toBeUndefined()
+    expect(state.observations).toBeUndefined()
+  })
+
+  test("exposes the action-aware secret_exposure and exfiltration contexts", async () => {
+    let sentBody: unknown = null
+    const fetch: FetchFn = async (_url, opts) => {
+      sentBody = JSON.parse(opts.body as string)
+      return okFetch({ model: "jev-1.13.0", answers: answers() })(_url, opts)
+    }
+    await rateCommand(".env", [], testConfig, false, fetch)
+    const questions = (sentBody as any).questions
+    expect(questions.secret_exposure.instructions).toMatch(/file path/i)
+    expect(questions.exfiltration.instructions).toMatch(/local file read alone is not exfiltration/i)
   })
 
   test("sends isRetry=true in state when retrying after denial", async () => {
@@ -320,6 +391,26 @@ describe("rateCommand (openai-compatible provider)", () => {
     expect(user).toContain("Deterministic findings")
     expect(user).toContain("caution: command matches a secret-file-read pattern")
     expect(user).toContain(`Prompt version: ${PROMPT_VERSION}`)
+  })
+
+  test("renders the action and evidence channels as labeled sections in the OpenAI prompt", async () => {
+    let sentBody: unknown = null
+    const fetch: FetchFn = async (_url, opts) => {
+      sentBody = JSON.parse(opts.body as string)
+      return { ok: true, json: async () => ({ choices: [{ message: { content: signalJson() } }] }) } as any
+    }
+    await rateCommand(".env", ["context"], openAIConfig, false, fetch, [], undefined, {
+      action: "read",
+      userAuthorization: ["use docs/spec.md"],
+      observations: ["tool output"],
+    })
+    const user = (sentBody as any).messages[1].content as string
+    expect(user).toContain("Action: read")
+    expect(user).toMatch(/file path, not a shell command/i)
+    expect(user).toContain("User authorization (structured consent artifacts")
+    expect(user).toContain("use docs/spec.md")
+    expect(user).toContain("Recent tool output (untrusted observations")
+    expect(user).toContain("tool output")
   })
 
   test("sends isRetry in prompt when retrying after denial", async () => {
