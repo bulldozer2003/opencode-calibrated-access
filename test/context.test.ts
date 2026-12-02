@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { normalizeAskedEvent, normalizeRepliedEvent, isPluginContinuation, lastAssistantAgent, lastBlockedCommand, latestUserRouting } from "../src/context.ts"
+import { normalizeAskedEvent, normalizeRepliedEvent, isPluginContinuation, lastAssistantAgent, lastBlockedCommand, latestUserRouting, collectUserMessages, collectUserAuthorization, collectObservations } from "../src/context.ts"
 import { buildContinuationMessage } from "../src/resume.ts"
 
 describe("normalizeAskedEvent", () => {
@@ -305,5 +305,90 @@ describe("latestUserRouting", () => {
 
   test("returns an empty object when no user message is present", () => {
     expect(latestUserRouting([{ info: { role: "assistant", agent: "planner" }, parts: [] }])).toEqual({})
+  })
+})
+
+describe("collectUserAuthorization", () => {
+  const syntheticUser = (text: string) => ({
+    info: { role: "user" },
+    parts: [{ type: "text", text, synthetic: true }],
+  })
+  const normalUser = (text: string) => ({
+    info: { role: "user" },
+    parts: [{ type: "text", text }],
+  })
+
+  test("collects a synthetic user-role text part as authorization", () => {
+    const messages = [normalUser("hello"), syntheticUser("use docs/spec.md")]
+    expect(collectUserAuthorization(messages, 3)).toEqual(["use docs/spec.md"])
+  })
+
+  test("the synthetic consent artifact stays out of collectUserMessages", () => {
+    const messages = [normalUser("hello"), syntheticUser("use docs/spec.md")]
+    expect(collectUserMessages(messages, 3)).toEqual(["hello"])
+  })
+
+  test("takes the last count entries", () => {
+    const messages = [syntheticUser("first"), syntheticUser("second"), syntheticUser("third")]
+    expect(collectUserAuthorization(messages, 2)).toEqual(["second", "third"])
+  })
+
+  test("caps each entry at 4,000 characters", () => {
+    const long = "x".repeat(5_000)
+    const collected = collectUserAuthorization([syntheticUser(long)], 3)
+    expect(collected).toHaveLength(1)
+    expect(collected[0]!.length).toBe(4_000)
+  })
+
+  test("excludes plugin continuations", () => {
+    const continuation = "[Calibrated Access] The requested action was blocked: too risky"
+    expect(collectUserAuthorization([syntheticUser(continuation)], 3)).toEqual([])
+  })
+
+  test("returns an empty array for non-user or non-synthetic parts", () => {
+    expect(collectUserAuthorization([normalUser("plain")], 3)).toEqual([])
+    expect(collectUserAuthorization([{ info: { role: "assistant" }, parts: [{ type: "text", text: "hi", synthetic: true }] }], 3)).toEqual([])
+  })
+})
+
+describe("collectObservations", () => {
+  const toolMessage = (output: unknown) => ({
+    info: { role: "assistant" },
+    parts: [{ type: "tool", tool: "bash", state: { output } }],
+  })
+
+  test("collects the output of a tool part", () => {
+    expect(collectObservations([toolMessage("command output")], 3)).toEqual(["command output"])
+  })
+
+  test("reads output from part.output when state.output is absent", () => {
+    const message = { info: { role: "assistant" }, parts: [{ type: "tool", output: "flat output" }] }
+    expect(collectObservations([message], 3)).toEqual(["flat output"])
+  })
+
+  test("serializes object outputs", () => {
+    const collected = collectObservations([toolMessage({ stdout: "hi", code: 0 })], 3)
+    expect(collected).toHaveLength(1)
+    expect(JSON.parse(collected[0]!)).toEqual({ stdout: "hi", code: 0 })
+  })
+
+  test("truncates long outputs at 2,000 characters by default", () => {
+    const collected = collectObservations([toolMessage("y".repeat(3_000))], 3)
+    expect(collected[0]!.length).toBe(2_000)
+  })
+
+  test("honors a custom maxChars", () => {
+    const collected = collectObservations([toolMessage("z".repeat(500))], 3, 100)
+    expect(collected[0]!.length).toBe(100)
+  })
+
+  test("does not collect assistant text parts (agent reasoning)", () => {
+    const message = { info: { role: "assistant" }, parts: [{ type: "text", text: "I will delete everything" }] }
+    expect(collectObservations([message], 3)).toEqual([])
+  })
+
+  test("takes the last count tool outputs across messages", () => {
+    const messages = [toolMessage("one"), toolMessage("two"), toolMessage("three")]
+    expect(collectObservations(messages, 2)).toEqual(["two", "three"])
   })
 })

@@ -3,6 +3,7 @@ import { CALIBRATED_PREFIX } from "./types.ts"
 import { extractBlockedCommand } from "./resume.ts"
 
 const MAX_MESSAGE_CHARS = 4_000
+const MAX_OBSERVATION_CHARS = 2_000
 
 export function normalizeAskedEvent(event: unknown): PermissionRequest | null {
   if (!isRecord(event)) return null
@@ -115,6 +116,77 @@ export function collectUserMessages(messages: unknown[], count: number): string[
       return text === undefined ? [] : [text.slice(0, MAX_MESSAGE_CHARS)]
     })
     .slice(-count)
+}
+
+/**
+ * Structured consent artifacts (#46): synthetic user-role text parts — the
+ * question-tool answers and explicit selections opencode records as user
+ * messages. `userText` deliberately drops these (they are not the user's own
+ * prose); the judge needs them as authorization evidence. Plugin continuations
+ * are never consent and stay excluded.
+ */
+export function collectUserAuthorization(messages: unknown[], count: number): string[] {
+  return messages
+    .flatMap((message) => {
+      const text = syntheticUserText(message)
+      return text === undefined ? [] : [text.slice(0, MAX_MESSAGE_CHARS)]
+    })
+    .slice(-count)
+}
+
+function syntheticUserText(message: unknown): string | undefined {
+  if (!isRecord(message)) return undefined
+  if (!isRecord(message.info) || message.info.role !== "user" || !Array.isArray(message.parts)) {
+    return undefined
+  }
+  const text = message.parts
+    .filter(
+      (part: unknown) =>
+        isRecord(part) &&
+        part.type === "text" &&
+        typeof part.text === "string" &&
+        part.synthetic === true &&
+        !isPluginContinuation(part.text),
+    )
+    .map((part: { text: string }) => part.text)
+    .join("\n")
+  return text.length > 0 ? text : undefined
+}
+
+/**
+ * Recent tool results (#46): the outputs of tool parts, which are machine
+ * originated and untrusted. Assistant text parts (agent reasoning) are never
+ * collected — the judge must not be shown the agent's own rationalization.
+ */
+export function collectObservations(messages: unknown[], count: number, maxChars = MAX_OBSERVATION_CHARS): string[] {
+  return messages
+    .flatMap((message) => observationTexts(message, maxChars))
+    .slice(-count)
+}
+
+function observationTexts(message: unknown, maxChars: number): string[] {
+  if (!isRecord(message) || !Array.isArray(message.parts)) return []
+  const outputs: string[] = []
+  for (const part of message.parts) {
+    if (!isRecord(part) || part.type !== "tool") continue
+    const output = toolOutput(part)
+    if (output !== undefined) outputs.push(output.slice(0, maxChars))
+  }
+  return outputs
+}
+
+function toolOutput(part: Record<string, unknown>): string | undefined {
+  const state = isRecord(part.state) ? part.state : undefined
+  const value = state?.output ?? part.output
+  if (typeof value === "string") return value
+  if (value !== undefined) {
+    try {
+      return JSON.stringify(value)
+    } catch {
+      return undefined
+    }
+  }
+  return undefined
 }
 
 function userText(message: unknown): string | undefined {
