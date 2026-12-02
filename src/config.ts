@@ -1,4 +1,4 @@
-import type { CalibratedConfig, ProviderType, RiskSignalName, SafetyMode } from "./types.ts"
+import type { AskTier, CalibratedConfig, ProviderType, RiskSignalName, SafetyMode } from "./types.ts"
 import { SIGNAL_NAMES } from "./types.ts"
 import { DEFAULT_SIGNAL_THRESHOLDS } from "./matrix.ts"
 
@@ -9,12 +9,14 @@ const DEFAULT_RETRY_CAP_CONSECUTIVE = 3
 const DEFAULT_RETRY_CAP_SESSION = 20
 const DEFAULT_PROVIDER: ProviderType = "typesafe"
 const DEFAULT_MODE: SafetyMode = "enforce"
+const DEFAULT_ASK_TIER: AskTier = "terminal"
 const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 const DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
 
 export function parseConfig(options: Readonly<Record<string, unknown>>): CalibratedConfig {
   return {
     mode: parseMode(options.mode),
+    askTier: parseAskTier(options.askTier),
     signalThresholds: parseSignalThresholds(options.signalThresholds),
     provider: parseProvider(options.provider),
     systemOneBaseUrl: nonEmptyString(
@@ -62,6 +64,12 @@ function parseMode(value: unknown): SafetyMode {
   if (value === undefined) return DEFAULT_MODE
   if (value === "shadow" || value === "enforce") return value
   throw new Error(`Calibrated Access mode must be "shadow" or "enforce"`)
+}
+
+function parseAskTier(value: unknown): AskTier {
+  if (value === undefined) return DEFAULT_ASK_TIER
+  if (value === "terminal" || value === "human") return value
+  throw new Error(`Calibrated Access askTier must be "terminal" or "human"`)
 }
 
 function parseSignalThresholds(value: unknown): Record<RiskSignalName, { block: number; ask: number }> {

@@ -20,6 +20,8 @@ export interface SignalScores {
 
 export type SafetyMode = "shadow" | "enforce"
 
+export type AskTier = "terminal" | "human"
+
 export type ToolType = "bash" | "external_directory"
 
 export interface PermissionRequest {
@@ -72,6 +74,7 @@ export interface ResumeRouting {
 
 export interface CalibratedConfig {
   mode: SafetyMode
+  askTier?: AskTier
   signalThresholds: Record<RiskSignalName, { block: number; ask: number }>
   provider: ProviderType
   systemOneBaseUrl: string
