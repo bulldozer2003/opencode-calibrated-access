@@ -26,6 +26,13 @@ export class SessionApprovalCache {
     this.denials.delete(sessionID)
   }
 
+  seed(sessionID: string, action: string, patterns: string[]): void {
+    // Plugin-path seeding for the session-approval cache. Seeds the store only;
+    // it mutates no counters — the recording branch's `recordAllow` is what
+    // resets the consecutive count for a plugin-path allow.
+    this.store.add(key(sessionID, action, patterns))
+  }
+
   hasAppeal(sessionID: string, action: string, patterns: string[], command: string): boolean {
     return this.appeals.has(appealKey(sessionID, action, patterns, command))
   }

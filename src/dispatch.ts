@@ -217,7 +217,7 @@ export async function reviewAndReply(
     if (signal.aborted) return
 
     if (config.sessionApprovals && cacheKey && decision.kind === "allow" && !decision.reasonCode.startsWith("shadow_")) {
-      cache.add(rootSessionID, request.action, request.always)
+      cache.seed(rootSessionID, request.action, request.always)
     }
 
     if (decision.kind === "ask") {

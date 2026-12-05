@@ -253,7 +253,7 @@ async function runWithCache(
   mode: "shadow" | "enforce",
   command: string,
   fetchFn: FetchFn,
-  options: { config?: Record<string, unknown>; messages?: unknown[] } = {},
+  options: { config?: Record<string, unknown>; messages?: unknown[]; always?: string[] } = {},
 ): Promise<{ harness: Harness; decision: Record<string, unknown> }> {
   const path = `/tmp/calibrated-access-dispatch-${crypto.randomUUID()}.jsonl`
   const harness = makeHarness(options.messages ?? [])
@@ -268,7 +268,7 @@ async function runWithCache(
     harness.context,
     harness.client,
     config,
-    { ...request, resources: [command] },
+    { ...request, resources: [command], always: options.always ?? request.always },
     cache,
     performance.now(),
     new AbortController().signal,
@@ -1396,6 +1396,17 @@ describe("dispatch — retry cap", () => {
     const { decision } = await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
     expect(decision.reasonCode).toBe("retry_cap")
     expect(cache.denialCounts("root1")).toEqual({ consecutive: 2, total: 2 })
+  })
+
+  test("a plugin-path allow resets consecutive but keeps the session total", async () => {
+    const cache = new SessionApprovalCache()
+    cache.recordDenial("root1")
+    cache.recordDenial("root1")
+    const { decision } = await runWithCache(cache, "enforce", "git status", okFetch(systemOneBody()), {
+      always: ["bash:git status"],
+    })
+    expect(decision.decision).toBe("allow")
+    expect(cache.denialCounts("root1")).toEqual({ consecutive: 0, total: 2 })
   })
 
   test("the cap reason states the window and auto-clear, and alternatives offer the same knobs", async () => {

@@ -104,7 +104,7 @@ describe("SessionApprovalCache denial counters", () => {
     expect(cache.denialCounts("ses_root")).toEqual({ consecutive: 1, total: 3 })
   })
 
-  test("adding an approval resets consecutive", () => {
+  test("a TUI approval (cache.add) resets the whole breaker", () => {
     const cache = new SessionApprovalCache()
     cache.recordDenial("ses_root")
     cache.add("ses_root", "bash", ["git status"])
