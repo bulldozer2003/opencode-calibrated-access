@@ -157,4 +157,9 @@ describe("redactText — quoted dotted/dash-case assignments", () => {
     expect(out).toContain("wireless.default_radio0.key=[REDACTED]")
     expect(out).not.toContain(hex)
   })
+
+  test("redacts a secret-named yaml-style colon value", () => {
+    const hex = "0123456789abcdef0123456789abcdef"
+    expect(redactSecrets(`password: '${hex}'`)).toBe("password: [REDACTED]")
+  })
 })

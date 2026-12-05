@@ -63,6 +63,11 @@ const DOTTED_OR_DASH_KEY_RE = /^[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)+$/
 // captured without quotes and redacted (quotes included) only when secret-shaped.
 const DOTTED_ASSIGNMENT_RE = /([A-Za-z0-9_][A-Za-z0-9_.-]*?)(\s*=\s*)'([^']*)'/g
 
+// A secret-named or dotted/dash-case key with `:` and a single-quoted value
+// (the yaml shape). Prose `key: value` stays untouched: the value must be
+// single-quoted and secret-shaped.
+const QUOTED_COLON_RE = /([A-Za-z0-9_][A-Za-z0-9_.-]*?)(\s*:\s*)'([^']*)'/g
+
 // Values that mark a quoted literal as a secret rather than ordinary text: a
 // long hex blob, a base64-ish blob, or a known token shape.
 const HEX_VALUE_RE = /^[0-9a-fA-F]{24,}$/
@@ -115,6 +120,11 @@ function applyRedactions(input: string): string {
   )
   text = text.replace(DOTTED_ASSIGNMENT_RE, (match, key: string, sep: string, value: string) =>
     isDottedOrDashKey(key) && isSecretShapedValue(value) ? `${key}${sep}${REDACTED}` : match,
+  )
+  text = text.replace(QUOTED_COLON_RE, (match, key: string, sep: string, value: string) =>
+    (isSecretKeyName(key) || isDottedOrDashKey(key)) && isSecretShapedValue(value)
+      ? `${key}${sep}${REDACTED}`
+      : match,
   )
   text = text.replace(BARE_TOKEN_RE, REDACTED)
   return text
