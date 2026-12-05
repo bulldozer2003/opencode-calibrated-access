@@ -174,6 +174,22 @@ describe("redactText — quoted dotted/dash-case assignments", () => {
   })
 })
 
+describe("redactText — quoted colon values on header-shaped keys", () => {
+  test("consumes a single-quoted hex value on a hyphenated secret header name", () => {
+    const hex = "0123456789abcdef0123456789abcdef"
+    const out = redactSecrets(`X-Api-Key: '${hex}'`)
+    expect(out).toBe("X-Api-Key: [REDACTED]")
+    expect(out).not.toContain(hex)
+  })
+
+  test("consumes a single-quoted hex value on Authorization", () => {
+    const hex = "fedcba9876543210fedcba9876543210"
+    const out = redactSecrets(`Authorization: '${hex}'`)
+    expect(out).toBe("Authorization: [REDACTED]")
+    expect(out).not.toContain(hex)
+  })
+})
+
 describe("redactText — quoted non-secret passthrough", () => {
   test("leaves a short quoted numeric value after a bare key", () => {
     const command = "channel='36'"

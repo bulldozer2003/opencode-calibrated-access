@@ -121,9 +121,6 @@ function applyRedactions(input: string): string {
   text = text.replace(FLAG_RE, (match, flag: string) =>
     isSecretKeyName(flag) ? `${flag}=${REDACTED}` : match,
   )
-  text = text.replace(HEADER_RE, (match, name: string, sep: string) =>
-    isSecretHeaderName(name) ? `${name}${sep}${REDACTED}` : match,
-  )
   text = text.replace(DOTTED_ASSIGNMENT_RE, (match, key: string, sep: string, value: string) =>
     isDottedOrDashKey(key) && isSecretShapedValue(value) ? `${key}${sep}${REDACTED}` : match,
   )
@@ -131,6 +128,9 @@ function applyRedactions(input: string): string {
     (isSecretKeyName(key) || isDottedOrDashKey(key)) && isSecretShapedValue(value)
       ? `${key}${sep}${REDACTED}`
       : match,
+  )
+  text = text.replace(HEADER_RE, (match, name: string, sep: string) =>
+    isSecretHeaderName(name) ? `${name}${sep}${REDACTED}` : match,
   )
   text = text.replace(BARE_TOKEN_RE, REDACTED)
   return text
