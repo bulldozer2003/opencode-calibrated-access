@@ -162,4 +162,9 @@ describe("redactText — quoted dotted/dash-case assignments", () => {
     const hex = "0123456789abcdef0123456789abcdef"
     expect(redactSecrets(`password: '${hex}'`)).toBe("password: [REDACTED]")
   })
+
+  test("redacts a dash-case key with a base64-ish value", () => {
+    const b64 = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldY"
+    expect(redactSecrets(`wpa-passphrase='${b64}'`)).toBe("wpa-passphrase=[REDACTED]")
+  })
 })
