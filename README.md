@@ -330,7 +330,7 @@ It recognises:
 - Secret-named assignments, quoted or not: `export API_KEY=…`, `GITHUB_TOKEN=…`, `PASSWORD="…"`, `TOKEN=$(gh auth token)`.
 - Secret-named CLI flags: `--token=…`, `--api-key=…`.
 - Secret-named headers: `-H "Authorization: Bearer …"`, `-H "X-Api-Key: …"`. A header is matched only when its name is credential-bearing **and** header-shaped — the standard one-word `Authorization`, or a hyphenated vendor header (`X-Api-Key`, `X-Auth-Token`). A bare secret word used as a prose label (`echo 'key: value'`) is not a header and is left alone.
-- Single-quoted values behind dotted/dash-case keys (`wireless.default_radio0.key='…'`, `wpa-passphrase='…'`) or a secret-named colon key in yaml form (`password: '…'`) — the heredoc and config shapes — redacted when the value is secret-shaped (a 24+-character hex or base64-ish blob, or a known token).
+- Single-quoted values behind dotted/dash-case keys (`wireless.default_radio0.key='…'`, `wpa-passphrase='…'`) or a secret-named colon key — including header-shaped names such as `X-Api-Key: '…'` and `Authorization: '…'` — the heredoc, config, and quoted-header shapes — redacted when the value is secret-shaped (a 24+-character hex or base64-ish blob, or a known token).
 - Unambiguous token shapes: JWTs (`eyJ….….…`) and vendor-prefixed tokens (`ghp_…`, `xoxb-…`, `AKIA…`, `sk_live_…`, `glpat-…`).
 
 The name test is token-based, not substring: `API_KEY`, `GITHUB_TOKEN`, `AWS_SECRET_ACCESS_KEY`, and `X-Auth-Token` match, while `AUTHOR`, `SSH_AUTH_SOCK`, and `PWD` do not. Redaction is idempotent, and a command with no secret-looking literal is byte-identical to its input.
