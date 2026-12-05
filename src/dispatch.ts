@@ -104,7 +104,6 @@ export async function reviewAndReply(
     const cap = policyDecision ? null : retryCapExceeded(cache, rootSessionID, config)
     if (cap) {
       const reason = `This session reached the retry cap (${cap.consecutive} consecutive / ${cap.total} total denials). Approve the action via the TUI or raise retryCapConsecutive/retryCapSession in the plugin config.`
-      cache.recordDenial(rootSessionID)
       if (config.mode === "shadow") {
         const decision: Decision = { kind: "allow", reasonCode: "shadow_retry_cap", reason }
         writeDiag(config, request, startedAt, decision, "session", undefined, findings)

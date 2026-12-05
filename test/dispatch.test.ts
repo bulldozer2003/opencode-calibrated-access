@@ -1386,6 +1386,18 @@ describe("dispatch — retry cap", () => {
     expect(decision.reasonCode).toBe("retry_cap")
   })
 
+  test("a cap verdict records nothing — the breaker cannot self-reinforce", async () => {
+    const cache = new SessionApprovalCache()
+    const command = "git status"
+    const overrides = { retryCapConsecutive: 2 }
+    await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    expect(cache.denialCounts("root1")).toEqual({ consecutive: 2, total: 2 })
+    const { decision } = await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    expect(decision.reasonCode).toBe("retry_cap")
+    expect(cache.denialCounts("root1")).toEqual({ consecutive: 2, total: 2 })
+  })
+
   test("shadow mode records retry_cap without enforcing", async () => {
     const cache = new SessionApprovalCache()
     const command = "git status"
