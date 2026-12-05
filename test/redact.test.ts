@@ -173,3 +173,30 @@ describe("redactText — quoted dotted/dash-case assignments", () => {
     expect(redactSecrets(`wireless.default.key='${token}'`)).toBe("wireless.default.key=[REDACTED]")
   })
 })
+
+describe("redactText — quoted non-secret passthrough", () => {
+  test("leaves a short quoted numeric value after a bare key", () => {
+    const command = "channel='36'"
+    expect(redactSecrets(command)).toBe(command)
+  })
+
+  test("leaves a short quoted word value after a bare key", () => {
+    const command = "mode='sta'"
+    expect(redactSecrets(command)).toBe(command)
+  })
+
+  test("leaves a short quoted value after a dotted non-secret key", () => {
+    const command = "wireless.default_radio0.channel='36'"
+    expect(redactSecrets(command)).toBe(command)
+  })
+
+  test("leaves prose key: value and token: value unquoted", () => {
+    expect(redactSecrets("key: value")).toBe("key: value")
+    expect(redactSecrets("token: value")).toBe("token: value")
+  })
+
+  test("leaves a non-secret-shaped quoted value after a secret-named key", () => {
+    const command = "password: 'value'"
+    expect(redactSecrets(command)).toBe(command)
+  })
+})
