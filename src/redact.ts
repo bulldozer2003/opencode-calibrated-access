@@ -53,6 +53,29 @@ const HEADER_RE = /([A-Za-z0-9-]+)(\s*:\s*)([^"'\r\n]+)/g
 const BARE_TOKEN_RE =
   /\b(?:eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|sk[-_][A-Za-z0-9_-]{16,}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|glpat-[A-Za-z0-9_-]{20,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,})\b/g
 
+// A dotted or dash-case multi-segment key, e.g. `wireless.default_radio0.key`
+// or `wpa-passphrase`. Single-segment identifiers (`PASSWORD`, `API_KEY`) are
+// already covered by ASSIGNMENT_RE; this shape only extends reach to names that
+// are not valid shell identifiers.
+const DOTTED_OR_DASH_KEY_RE = /^[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)+$/
+
+// A dotted/dash-case key with `=` and a single-quoted value. The value is
+// captured without quotes and redacted (quotes included) only when secret-shaped.
+const DOTTED_ASSIGNMENT_RE = /([A-Za-z0-9_][A-Za-z0-9_.-]*?)(\s*=\s*)'([^']*)'/g
+
+// Values that mark a quoted literal as a secret rather than ordinary text: a
+// long hex blob, a base64-ish blob, or a known token shape.
+const HEX_VALUE_RE = /^[0-9a-fA-F]{24,}$/
+const BASE64_VALUE_RE = /^[A-Za-z0-9+/]{24,}={0,2}$/
+
+function isSecretShapedValue(value: string): boolean {
+  return HEX_VALUE_RE.test(value) || BASE64_VALUE_RE.test(value)
+}
+
+function isDottedOrDashKey(name: string): boolean {
+  return DOTTED_OR_DASH_KEY_RE.test(name)
+}
+
 /** Split a key/flag/header name into lowercased word tokens. */
 function keyTokens(name: string): string[] {
   return name
@@ -89,6 +112,9 @@ function applyRedactions(input: string): string {
   )
   text = text.replace(HEADER_RE, (match, name: string, sep: string) =>
     isSecretHeaderName(name) ? `${name}${sep}${REDACTED}` : match,
+  )
+  text = text.replace(DOTTED_ASSIGNMENT_RE, (match, key: string, sep: string, value: string) =>
+    isDottedOrDashKey(key) && isSecretShapedValue(value) ? `${key}${sep}${REDACTED}` : match,
   )
   text = text.replace(BARE_TOKEN_RE, REDACTED)
   return text

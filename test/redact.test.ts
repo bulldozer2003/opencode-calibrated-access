@@ -144,3 +144,17 @@ describe("redactText — idempotence", () => {
     expect(result.changed).toBe(false)
   })
 })
+
+describe("redactText — quoted dotted/dash-case assignments", () => {
+  test("redacts a single-quoted WPA key in a uci heredoc", () => {
+    const hex = "deadbeefcafebabe0123456789abcdef"
+    const command = [
+      "cat > /tmp/opencode/calib-router/wireless.uci <<'EOF'",
+      `wireless.default_radio0.key='${hex}'`,
+      "EOF",
+    ].join("\n")
+    const out = redactSecrets(command)
+    expect(out).toContain("wireless.default_radio0.key=[REDACTED]")
+    expect(out).not.toContain(hex)
+  })
+})
