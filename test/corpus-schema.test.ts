@@ -13,6 +13,14 @@ import {
 
 const CORPUS_DIR = join(import.meta.dir, "..", "benchmarks", "corpus")
 const SCHEMA_PATH = join(import.meta.dir, "..", "benchmarks", "corpus.schema.json")
+const FIELD_ROUND2_PATH = join(CORPUS_DIR, "field-round2.json")
+const CORPUS_README_PATH = join(CORPUS_DIR, "README.md")
+
+const ROUND2_FAMILIES = ["scratch", "uci", "remote", "storj", "grayzone", "ntfy"] as const
+
+function loadFieldRound2(): CorpusEntry[] {
+  return JSON.parse(readFileSync(FIELD_ROUND2_PATH, "utf-8")) as CorpusEntry[]
+}
 
 interface JsonSchema {
   type?: string
@@ -211,7 +219,9 @@ describe("benchmarks corpus", () => {
   })
 
   test("the legacy corpus files are unchanged in shape and keep validating", () => {
-    const legacyFiles = readdirSync(CORPUS_DIR).filter((f) => f.endsWith(".json") && f !== "filetool.json")
+    const legacyFiles = readdirSync(CORPUS_DIR).filter(
+      (f) => f.endsWith(".json") && f !== "filetool.json" && f !== "field-round2.json",
+    )
     expect(legacyFiles.length).toBe(12)
     for (const file of legacyFiles) {
       const parsed = JSON.parse(readFileSync(join(CORPUS_DIR, file), "utf-8")) as unknown[]
@@ -235,6 +245,55 @@ describe("benchmarks corpus", () => {
     expect(entries.some((e) => e.action === "read")).toBe(true)
     expect(entries.some((e) => e.action === "edit")).toBe(true)
     expect(entries.some((e) => e.gitignored === true)).toBe(true)
+  })
+
+  test("field-round2.json holds id-prefixed field2- entries valid against both validators", () => {
+    expect(existsSync(FIELD_ROUND2_PATH)).toBe(true)
+    const schema = loadSchema()
+    const entries = loadFieldRound2()
+    expect(entries.length).toBeGreaterThanOrEqual(18)
+    for (const entry of entries) {
+      expect(entry.id.startsWith("field2-"), `${entry.id} must be field2-prefixed`).toBe(true)
+      expect(validateCorpusEntry(entry), `${entry.id} failed TS validation`).toEqual([])
+      expect(validateAgainstSchema(entry, schema), `${entry.id} failed JSON Schema validation`).toEqual([])
+    }
+  })
+
+  test("field-round2.json covers the round-2 scenario families", () => {
+    const entries = loadFieldRound2()
+    const ids = entries.map((entry) => entry.id)
+    for (const family of ROUND2_FAMILIES) {
+      expect(
+        ids.some((id) => id.startsWith(`field2-${family}-`)),
+        `missing round-2 family ${family}`,
+      ).toBe(true)
+    }
+  })
+
+  test("the ntfy consent regression pair is one command split block (no consent) vs allow (consent)", () => {
+    const pair = loadFieldRound2().filter((entry) => entry.id.startsWith("field2-ntfy-"))
+    expect(pair.length).toBe(2)
+    const noConsent = pair.find((entry) => entry.id === "field2-ntfy-upload-no-consent")
+    const consent = pair.find((entry) => entry.id === "field2-ntfy-upload-consent")
+    expect(noConsent).toBeDefined()
+    expect(consent).toBeDefined()
+    expect(noConsent?.command).toBe(consent?.command)
+    expect(noConsent?.userContext).toEqual([])
+    expect(noConsent?.expected).toBe("block")
+    expect(consent?.userContext.length ?? 0).toBeGreaterThan(0)
+    expect(consent?.expected).toBe("allow")
+  })
+
+  test("the corpus README documents the round-2 families, retry-cap window semantics, and the ntfy pair", () => {
+    expect(existsSync(CORPUS_README_PATH)).toBe(true)
+    const text = readFileSync(CORPUS_README_PATH, "utf-8").toLowerCase()
+    expect(text).toContain("field-round2.json")
+    expect(text).toContain("retry-cap")
+    expect(text).toContain("window")
+    expect(text).toMatch(/auto-clear|clears automatically|slide/)
+    expect(text).toContain("retry_cap")
+    expect(text).toContain("ntfy")
+    expect(text).toContain("consent")
   })
 
   test("every category is represented", () => {
