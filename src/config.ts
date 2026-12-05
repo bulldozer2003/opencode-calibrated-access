@@ -7,6 +7,7 @@ const DEFAULT_SYSTEM_ONE_MODEL = "jev-latest"
 const DEFAULT_CONTEXT_MESSAGE_COUNT = 3
 const DEFAULT_RETRY_CAP_CONSECUTIVE = 3
 const DEFAULT_RETRY_CAP_SESSION = 20
+const DEFAULT_RETRY_CAP_WINDOW_MINUTES = 60
 const DEFAULT_PROVIDER: ProviderType = "typesafe"
 const DEFAULT_MODE: SafetyMode = "enforce"
 const DEFAULT_ASK_TIER: AskTier = "terminal"
@@ -50,6 +51,11 @@ export function parseConfig(options: Readonly<Record<string, unknown>>): Calibra
       "retryCapConsecutive",
     ),
     retryCapSession: positiveInteger(options.retryCapSession, DEFAULT_RETRY_CAP_SESSION, "retryCapSession"),
+    retryCapWindowMinutes: positiveInteger(
+      options.retryCapWindowMinutes,
+      DEFAULT_RETRY_CAP_WINDOW_MINUTES,
+      "retryCapWindowMinutes",
+    ),
     diagnosticsPath: stringOption(options.diagnosticsPath, undefined),
   }
 }

@@ -103,7 +103,7 @@ export async function reviewAndReply(
     // leaves the request to the cache/judge.
     const cap = policyDecision ? null : retryCapExceeded(cache, rootSessionID, config)
     if (cap) {
-      const reason = `This session reached the retry cap (${cap.consecutive} consecutive / ${cap.total} total denials). Approve the action via the TUI or raise retryCapConsecutive/retryCapSession in the plugin config.`
+      const reason = `This session reached the retry cap (${cap.total} denials in the last ${config.retryCapWindowMinutes} minutes, ${cap.consecutive} consecutive). It clears automatically as the window slides, and approving an action via the TUI resets it. To relax it, raise retryCapConsecutive/retryCapSession or lower retryCapWindowMinutes in the plugin config.`
       if (config.mode === "shadow") {
         const decision: Decision = { kind: "allow", reasonCode: "shadow_retry_cap", reason }
         writeDiag(config, request, startedAt, decision, "session", undefined, findings)
@@ -115,7 +115,11 @@ export async function reviewAndReply(
           kind: "deny",
           reasonCode: "retry_cap",
           reason,
-          alternatives: ["Approve the action via the TUI, or raise retryCapConsecutive/retryCapSession in the plugin config."],
+          alternatives: [
+            "Wait for the retry-cap window to slide — the cap clears automatically.",
+            "Approve the action via the TUI; an approval resets the cap.",
+            "Raise retryCapConsecutive/retryCapSession or lower retryCapWindowMinutes in the plugin config.",
+          ],
         }
         writeDiag(config, request, startedAt, decision, "session", undefined, findings)
         if (signal.aborted) return
@@ -501,7 +505,7 @@ function retryCapExceeded(
   sessionID: string,
   config: CalibratedConfig,
 ): DenialCounts | null {
-  const counts = cache.denialCounts(sessionID)
+  const counts = cache.denialCounts(sessionID, config.retryCapWindowMinutes * 60_000)
   if (counts.consecutive >= config.retryCapConsecutive || counts.total >= config.retryCapSession) return counts
   return null
 }

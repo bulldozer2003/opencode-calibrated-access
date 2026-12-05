@@ -1398,6 +1398,25 @@ describe("dispatch — retry cap", () => {
     expect(cache.denialCounts("root1")).toEqual({ consecutive: 2, total: 2 })
   })
 
+  test("the cap reason states the window and auto-clear, and alternatives offer the same knobs", async () => {
+    const cache = new SessionApprovalCache()
+    const command = "git status"
+    const overrides = { retryCapConsecutive: 2, retryCapWindowMinutes: 30 }
+    await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    const { harness, decision } = await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    expect(decision.reasonCode).toBe("retry_cap")
+    const reason = String(decision.reason)
+    expect(reason).toContain("2 denials in the last 30 minutes")
+    expect(reason).toContain("clears automatically as the window slides")
+    expect(reason).toMatch(/TUI/)
+    expect(reason).toContain("retryCapWindowMinutes")
+    const message = harness.replies[0]!.message!
+    expect(message).toContain("Safer alternatives:")
+    expect(message).toContain("clears automatically")
+    expect(message).toContain("retryCapWindowMinutes")
+  })
+
   test("shadow mode records retry_cap without enforcing", async () => {
     const cache = new SessionApprovalCache()
     const command = "git status"

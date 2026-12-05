@@ -87,6 +87,7 @@ export interface CalibratedConfig {
   contextMessageCount: number
   retryCapConsecutive: number
   retryCapSession: number
+  retryCapWindowMinutes: number
   diagnosticsPath: string | undefined
 }
 
