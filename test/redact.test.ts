@@ -200,3 +200,23 @@ describe("redactText — quoted non-secret passthrough", () => {
     expect(redactSecrets(command)).toBe(command)
   })
 })
+
+describe("redactText — quoted shape idempotence", () => {
+  test("redacting the new shapes twice equals redacting once", () => {
+    const input = [
+      "wireless.default_radio0.key='deadbeefcafebabe0123456789abcdef'",
+      "password: '0123456789abcdef0123456789abcdef'",
+      "wpa-passphrase='QUJDREVGR0hJSktMTU5PUFFSU1RVVldY'",
+      "wireless.default.key='ghp_0123456789abcdefghijklmnopqrstuvwx'",
+    ].join("\n")
+    const once = redactSecrets(input)
+    expect(redactSecrets(once)).toBe(once)
+  })
+
+  test("reports changed:true once and changed:false after", () => {
+    const input = "password: '0123456789abcdef0123456789abcdef'"
+    const first = redactText(input)
+    expect(first.changed).toBe(true)
+    expect(redactText(first.text).changed).toBe(false)
+  })
+})
