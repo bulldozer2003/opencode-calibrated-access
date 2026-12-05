@@ -50,8 +50,13 @@ const FLAG_RE = /(--[A-Za-z][A-Za-z0-9-]*)=("[^"]*"|'[^']*'|\$\([^)]*\)|[^\s;|&(
 const HEADER_RE = /([A-Za-z0-9-]+)(\s*:\s*)([^"'\r\n]+)/g
 
 // Unambiguous token shapes: a JWT and a small set of vendor-prefixed tokens.
-const BARE_TOKEN_RE =
-  /\b(?:eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|sk[-_][A-Za-z0-9_-]{16,}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|glpat-[A-Za-z0-9_-]{20,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,})\b/g
+// The alternation is shared by the bare-token scan and the quoted-value gate so
+// the shape list is defined once.
+const TOKEN_SHAPE =
+  "eyJ[A-Za-z0-9_-]*\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+|sk[-_][A-Za-z0-9_-]{16,}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|glpat-[A-Za-z0-9_-]{20,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}"
+
+const BARE_TOKEN_RE = new RegExp(`\\b(?:${TOKEN_SHAPE})\\b`, "g")
+const TOKEN_VALUE_RE = new RegExp(`^(?:${TOKEN_SHAPE})$`)
 
 // A dotted or dash-case multi-segment key, e.g. `wireless.default_radio0.key`
 // or `wpa-passphrase`. Single-segment identifiers (`PASSWORD`, `API_KEY`) are
@@ -74,7 +79,7 @@ const HEX_VALUE_RE = /^[0-9a-fA-F]{24,}$/
 const BASE64_VALUE_RE = /^[A-Za-z0-9+/]{24,}={0,2}$/
 
 function isSecretShapedValue(value: string): boolean {
-  return HEX_VALUE_RE.test(value) || BASE64_VALUE_RE.test(value)
+  return HEX_VALUE_RE.test(value) || BASE64_VALUE_RE.test(value) || TOKEN_VALUE_RE.test(value)
 }
 
 function isDottedOrDashKey(name: string): boolean {

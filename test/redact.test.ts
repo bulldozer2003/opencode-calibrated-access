@@ -167,4 +167,9 @@ describe("redactText — quoted dotted/dash-case assignments", () => {
     const b64 = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldY"
     expect(redactSecrets(`wpa-passphrase='${b64}'`)).toBe("wpa-passphrase=[REDACTED]")
   })
+
+  test("redacts a dotted key with a single-quoted vendor token", () => {
+    const token = "ghp_0123456789abcdefghijklmnopqrstuvwx"
+    expect(redactSecrets(`wireless.default.key='${token}'`)).toBe("wireless.default.key=[REDACTED]")
+  })
 })
