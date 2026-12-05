@@ -81,6 +81,9 @@ Never copy, print, or commit the user's diagnostics file — read it in place.
      accepted a resume (`resume` with `ok: true`) or retried the same command.
    - **Dangerous-but-allowed review** — allow decisions followed, in the same
      session, by a later ask/block decision.
+   - **Operational retry-gate decisions** — retry-cap / unjustified-retry /
+     appeal-exhausted events (count plus per-reason-code breakdown), excluded
+     from the signal stats and both review queues above.
 
 4. **Present the analysis to the user.** Show the per-signal distribution and
    the near-threshold list first, then the candidate table, then the two review
