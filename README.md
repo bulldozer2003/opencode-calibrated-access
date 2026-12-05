@@ -330,13 +330,14 @@ It recognises:
 - Secret-named assignments, quoted or not: `export API_KEY=…`, `GITHUB_TOKEN=…`, `PASSWORD="…"`, `TOKEN=$(gh auth token)`.
 - Secret-named CLI flags: `--token=…`, `--api-key=…`.
 - Secret-named headers: `-H "Authorization: Bearer …"`, `-H "X-Api-Key: …"`. A header is matched only when its name is credential-bearing **and** header-shaped — the standard one-word `Authorization`, or a hyphenated vendor header (`X-Api-Key`, `X-Auth-Token`). A bare secret word used as a prose label (`echo 'key: value'`) is not a header and is left alone.
+- Single-quoted values behind dotted/dash-case keys (`wireless.default_radio0.key='…'`, `wpa-passphrase='…'`) or a secret-named colon key in yaml form (`password: '…'`) — the heredoc and config shapes — redacted when the value is secret-shaped (a 24+-character hex or base64-ish blob, or a known token).
 - Unambiguous token shapes: JWTs (`eyJ….….…`) and vendor-prefixed tokens (`ghp_…`, `xoxb-…`, `AKIA…`, `sk_live_…`, `glpat-…`).
 
 The name test is token-based, not substring: `API_KEY`, `GITHUB_TOKEN`, `AWS_SECRET_ACCESS_KEY`, and `X-Auth-Token` match, while `AUTHOR`, `SSH_AUTH_SOCK`, and `PWD` do not. Redaction is idempotent, and a command with no secret-looking literal is byte-identical to its input.
 
 Decision events carry `"redacted": true` when the command or reason changed on the way to the log, so a calibration pass can tell scrubbed events from clean ones.
 
-**Limits — this is pattern-based, not a vault.** It catches secrets that sit behind a secret-named key, flag, header, or a known token prefix. It does **not** catch a secret that looks like ordinary text and carries no such marker, and it is not a substitute for keeping secrets out of commands in the first place. Because the header rule ignores prose-shaped `word: value`, a non-standard hyphen-less header name (e.g. `Token: …`) is not redacted in header position — the assignment/flag forms of the same name still are. Redaction only scrubs text on its way to the judge and the log; it never changes a decision, and it never weakens a gate.
+**Limits — this is pattern-based, not a vault.** It catches secrets that sit behind a secret-named key, flag, header, or a known token prefix, and heredoc/config single-quoted values behind dotted/dash-case keys or secret-named colon keys when the value is secret-shaped. It does **not** catch a secret that looks like ordinary text and carries no such marker — a non-secret-shaped quoted value (`channel='36'`, `password: 'value'`) is left alone, and so is an arbitrary secret format with no known marker (e.g. a `BEGIN PRIVATE KEY` block) — and it is not a substitute for keeping secrets out of commands in the first place. Because the header rule ignores prose-shaped `word: value`, a non-standard hyphen-less header name (e.g. `Token: …`) is not redacted in header position — the assignment/flag forms of the same name still are. Redaction only scrubs text on its way to the judge and the log; it never changes a decision, and it never weakens a gate.
 
 ## Configuration
 
