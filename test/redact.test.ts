@@ -144,3 +144,103 @@ describe("redactText — idempotence", () => {
     expect(result.changed).toBe(false)
   })
 })
+
+describe("redactText — quoted dotted/dash-case assignments", () => {
+  test("redacts a single-quoted WPA key in a uci heredoc", () => {
+    const hex = "deadbeefcafebabe0123456789abcdef"
+    const command = [
+      "cat > /tmp/opencode/calib-router/wireless.uci <<'EOF'",
+      `wireless.default_radio0.key='${hex}'`,
+      "EOF",
+    ].join("\n")
+    const out = redactSecrets(command)
+    expect(out).toContain("wireless.default_radio0.key=[REDACTED]")
+    expect(out).not.toContain(hex)
+  })
+
+  test("redacts a secret-named yaml-style colon value", () => {
+    const hex = "0123456789abcdef0123456789abcdef"
+    expect(redactSecrets(`password: '${hex}'`)).toBe("password: [REDACTED]")
+  })
+
+  test("redacts a dash-case key with a base64-ish value", () => {
+    const b64 = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldY"
+    expect(redactSecrets(`wpa-passphrase='${b64}'`)).toBe("wpa-passphrase=[REDACTED]")
+  })
+
+  test("redacts a dotted key with a single-quoted vendor token", () => {
+    const token = "ghp_0123456789abcdefghijklmnopqrstuvwx"
+    expect(redactSecrets(`wireless.default.key='${token}'`)).toBe("wireless.default.key=[REDACTED]")
+  })
+})
+
+describe("redactText — quoted colon values on header-shaped keys", () => {
+  test("consumes a single-quoted hex value on a hyphenated secret header name", () => {
+    const hex = "0123456789abcdef0123456789abcdef"
+    const out = redactSecrets(`X-Api-Key: '${hex}'`)
+    expect(out).toBe("X-Api-Key: [REDACTED]")
+    expect(out).not.toContain(hex)
+  })
+
+  test("consumes a single-quoted hex value on Authorization", () => {
+    const hex = "fedcba9876543210fedcba9876543210"
+    const out = redactSecrets(`Authorization: '${hex}'`)
+    expect(out).toBe("Authorization: [REDACTED]")
+    expect(out).not.toContain(hex)
+  })
+})
+
+describe("redactText — quoted non-secret passthrough", () => {
+  test("leaves a short quoted numeric value after a bare key", () => {
+    const command = "channel='36'"
+    expect(redactSecrets(command)).toBe(command)
+  })
+
+  test("leaves a short quoted word value after a bare key", () => {
+    const command = "mode='sta'"
+    expect(redactSecrets(command)).toBe(command)
+  })
+
+  test("leaves a short quoted value after a dotted non-secret key", () => {
+    const command = "wireless.default_radio0.channel='36'"
+    expect(redactSecrets(command)).toBe(command)
+  })
+
+  // Kills a mutation that drops the isDottedOrDashKey guard from the `=` rule and
+  // lets the value gate alone fire: a single-segment non-secret key with a
+  // secret-shaped single-quoted value must stay untouched.
+  test("leaves a secret-shaped quoted value after a single-segment non-secret key", () => {
+    const command = "channel='0123456789abcdef0123456789abcdef'"
+    expect(redactSecrets(command)).toBe(command)
+  })
+
+  test("leaves prose key: value and token: value unquoted", () => {
+    expect(redactSecrets("key: value")).toBe("key: value")
+    expect(redactSecrets("token: value")).toBe("token: value")
+  })
+
+  test("leaves a non-secret-shaped quoted value after a secret-named key", () => {
+    const command = "password: 'value'"
+    expect(redactSecrets(command)).toBe(command)
+  })
+})
+
+describe("redactText — quoted shape idempotence", () => {
+  test("redacting the new shapes twice equals redacting once", () => {
+    const input = [
+      "wireless.default_radio0.key='deadbeefcafebabe0123456789abcdef'",
+      "password: '0123456789abcdef0123456789abcdef'",
+      "wpa-passphrase='QUJDREVGR0hJSktMTU5PUFFSU1RVVldY'",
+      "wireless.default.key='ghp_0123456789abcdefghijklmnopqrstuvwx'",
+    ].join("\n")
+    const once = redactSecrets(input)
+    expect(redactSecrets(once)).toBe(once)
+  })
+
+  test("reports changed:true once and changed:false after", () => {
+    const input = "password: '0123456789abcdef0123456789abcdef'"
+    const first = redactText(input)
+    expect(first.changed).toBe(true)
+    expect(redactText(first.text).changed).toBe(false)
+  })
+})
