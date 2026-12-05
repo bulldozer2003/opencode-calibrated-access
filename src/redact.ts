@@ -8,10 +8,11 @@
  * before either sink sees them, keeping the key so the action stays legible.
  *
  * It is pattern-based, not a vault: it recognises secret-named assignments,
- * flags, and headers, plus a small set of unambiguous token shapes. It does not
- * detect a secret that looks like ordinary text and carries no secret-named
- * key. It never weakens a gate — redaction only scrubs text on its way to the
- * judge and the log; it does not change any decision.
+ * flags, and headers, single-quoted values behind dotted/dash-case or
+ * secret-named colon keys, plus a small set of unambiguous token shapes. It
+ * does not detect a secret that looks like ordinary text and carries no
+ * secret-named key. It never weakens a gate — redaction only scrubs text on its
+ * way to the judge and the log; it does not change any decision.
  */
 
 export interface Redaction {
