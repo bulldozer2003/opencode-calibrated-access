@@ -206,6 +206,14 @@ describe("redactText — quoted non-secret passthrough", () => {
     expect(redactSecrets(command)).toBe(command)
   })
 
+  // Kills a mutation that drops the isDottedOrDashKey guard from the `=` rule and
+  // lets the value gate alone fire: a single-segment non-secret key with a
+  // secret-shaped single-quoted value must stay untouched.
+  test("leaves a secret-shaped quoted value after a single-segment non-secret key", () => {
+    const command = "channel='0123456789abcdef0123456789abcdef'"
+    expect(redactSecrets(command)).toBe(command)
+  })
+
   test("leaves prose key: value and token: value unquoted", () => {
     expect(redactSecrets("key: value")).toBe("key: value")
     expect(redactSecrets("token: value")).toBe("token: value")
