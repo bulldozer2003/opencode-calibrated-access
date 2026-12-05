@@ -192,9 +192,10 @@ export async function reviewAndReply(
       cache.markAppeal(rootSessionID, request.action, request.always, command)
     }
 
-    if (decision.kind === "ask") {
-      // Neither a denial nor an allow: the human's TUI reply settles it.
-    } else if (isWouldDeny(decision)) {
+    if (isAskTierNoRecord(decision)) {
+      // Ask-tier records nothing (an enforce human-mode ask settles in the TUI;
+      // a shadow would-be ask never resumes) so shadow cap data predicts enforce.
+    } else if (recordsDenial(decision)) {
       cache.recordDenial(rootSessionID)
     } else {
       cache.recordAllow(rootSessionID)
@@ -467,8 +468,32 @@ function detectRetryAfterDenial(messages: unknown[], command: string): boolean {
   return blocked !== undefined && blocked === command
 }
 
-function isWouldDeny(decision: Decision): boolean {
-  return decision.kind === "deny" || decision.reasonCode.startsWith("shadow_")
+/**
+ * Ask-tier decisions that must record neither a denial nor an allow: an
+ * enforce human-mode ask is settled by the TUI, and a shadow would-be ask
+ * (`shadow_ask`, or a defensive shadow-prefixed terminal-ask variant) never
+ * auto-resumes.
+ * Terminal enforce ask-tier denials (kind "deny", `signal_ask_*`) are NOT
+ * ask-tier here — they auto-resume, so `recordsDenial` keeps them as fuel.
+ */
+function isAskTierNoRecord(decision: Decision): boolean {
+  if (decision.kind === "ask") return true
+  if (decision.kind !== "allow" || !decision.reasonCode.startsWith("shadow_")) return false
+  const code = decision.reasonCode.slice("shadow_".length)
+  return code === "ask" || code.startsWith("signal_ask_")
+}
+
+/**
+ * Classifies a settled decision by whether it feeds the retry-cap counters as
+ * a denial. Shadow block-family decisions record a denial; enforce denies —
+ * including terminal `signal_ask_*` denies, which auto-resume — do too.
+ */
+function recordsDenial(decision: Decision): boolean {
+  if (decision.kind === "ask") return false
+  if (decision.kind === "deny") return true
+  if (!decision.reasonCode.startsWith("shadow_")) return false
+  const code = decision.reasonCode.slice("shadow_".length)
+  return code !== "ask" && !code.startsWith("signal_ask_")
 }
 
 function retryCapExceeded(

@@ -2,3 +2,4 @@
 
 - windowed-total-cache (2026-12-05): denial timestamps pruned by a sliding window; both consecutive and total derived from the pruned list; TUI add clears the whole entry, judge recordAllow resets consecutive via lastAllowAt; updated the old latch test; +2 tests.
 - cap-verdict-records-nothing (2026-12-05): removed the self-reinforcing recordDenial in the retry-cap branch; the breaker freezes at latch values; +1 test.
+- mode-aligned-recording (2026-12-05): recording branch classifies by effective outcome — enforce ask / shadow ask record nothing, shadow block-family records a denial, enforce denies unchanged; replaced isWouldDeny with recordsDenial + ask-tier no-record; +4 tests.

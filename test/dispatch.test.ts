@@ -1421,6 +1421,13 @@ describe("dispatch — retry cap", () => {
     expect(harness.resumes).toHaveLength(0)
   })
 
+  test("a shadow block-family decision records a denial", async () => {
+    const cache = new SessionApprovalCache()
+    const denyFetch = okFetch(systemOneBody({ destructive: { score: 4, confidence: 0.9 } }))
+    await runWithCache(cache, "shadow", "git status", denyFetch)
+    expect(cache.denialCounts("root1")).toEqual({ consecutive: 1, total: 1 })
+  })
+
   test("config overrides are honored", async () => {
     const cache = new SessionApprovalCache()
     const command = "git status"
@@ -1777,6 +1784,19 @@ describe("dispatch — askTier human mode", () => {
     const cache = new SessionApprovalCache()
     cache.recordDenial("root1")
     const { cache: after } = await runAsk("enforce", "git status", askBody(), { askTier: "human", cache })
+    expect(after.denialCounts("root1")).toEqual({ consecutive: 1, total: 1 })
+  })
+
+  test("a shadow ask-tier decision records nothing in the session counters", async () => {
+    const cache = new SessionApprovalCache()
+    cache.recordDenial("root1")
+    const { cache: after } = await runAsk("shadow", "git status", askBody(), { askTier: "human", cache })
+    expect(after.denialCounts("root1")).toEqual({ consecutive: 1, total: 1 })
+  })
+
+  test("an enforce terminal ask-tier deny still records a denial", async () => {
+    const cache = new SessionApprovalCache()
+    const { cache: after } = await runAsk("enforce", "git status", askBody(), { askTier: "terminal", cache })
     expect(after.denialCounts("root1")).toEqual({ consecutive: 1, total: 1 })
   })
 
