@@ -6,3 +6,4 @@
 - window-config-knob (2026-12-05): added retryCapWindowMinutes (positiveInteger, default 60) to config/types; retryCapExceeded now windows denialCounts; cap reason/alternatives state N-in-window, auto-clear, TUI reset, and the relaxation knobs; +5 tests (incl. mechanical risk-rater config literal).
 - calibration-operational-bucket (2026-12-05): DecisionRecord.operational (shadow prefix stripped, OPERATIONAL_REASON_CODES exported); operational decisions excluded from signalDistributions/nearThreshold/candidateThresholds/reviewQueues; CalibrationReport.operational summary + deterministic report line; +5 tests.
 - docs (2026-12-05): README retry-cap window/auto-clear/TUI-unlatch/recording-alignment + ask-tier whole-breaker reset + retryCapWindowMinutes table row; CHANGELOG Unreleased entry; skills/calibration SKILL.md operational deliverable line; 645 tests.
+complete (2026-12-05): all scope criteria passed, verification green.
