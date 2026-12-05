@@ -253,7 +253,7 @@ async function runWithCache(
   mode: "shadow" | "enforce",
   command: string,
   fetchFn: FetchFn,
-  options: { config?: Record<string, unknown>; messages?: unknown[] } = {},
+  options: { config?: Record<string, unknown>; messages?: unknown[]; always?: string[] } = {},
 ): Promise<{ harness: Harness; decision: Record<string, unknown> }> {
   const path = `/tmp/calibrated-access-dispatch-${crypto.randomUUID()}.jsonl`
   const harness = makeHarness(options.messages ?? [])
@@ -268,7 +268,7 @@ async function runWithCache(
     harness.context,
     harness.client,
     config,
-    { ...request, resources: [command] },
+    { ...request, resources: [command], always: options.always ?? request.always },
     cache,
     performance.now(),
     new AbortController().signal,
@@ -1386,6 +1386,48 @@ describe("dispatch — retry cap", () => {
     expect(decision.reasonCode).toBe("retry_cap")
   })
 
+  test("a cap verdict records nothing — the breaker cannot self-reinforce", async () => {
+    const cache = new SessionApprovalCache()
+    const command = "git status"
+    const overrides = { retryCapConsecutive: 2 }
+    await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    expect(cache.denialCounts("root1")).toEqual({ consecutive: 2, total: 2 })
+    const { decision } = await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    expect(decision.reasonCode).toBe("retry_cap")
+    expect(cache.denialCounts("root1")).toEqual({ consecutive: 2, total: 2 })
+  })
+
+  test("a plugin-path allow resets consecutive but keeps the session total", async () => {
+    const cache = new SessionApprovalCache()
+    cache.recordDenial("root1")
+    cache.recordDenial("root1")
+    const { decision } = await runWithCache(cache, "enforce", "git status", okFetch(systemOneBody()), {
+      always: ["bash:git status"],
+    })
+    expect(decision.decision).toBe("allow")
+    expect(cache.denialCounts("root1")).toEqual({ consecutive: 0, total: 2 })
+  })
+
+  test("the cap reason states the window and auto-clear, and alternatives offer the same knobs", async () => {
+    const cache = new SessionApprovalCache()
+    const command = "git status"
+    const overrides = { retryCapConsecutive: 2, retryCapWindowMinutes: 30 }
+    await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    const { harness, decision } = await runWithCache(cache, "enforce", command, failingFetch(), { config: overrides })
+    expect(decision.reasonCode).toBe("retry_cap")
+    const reason = String(decision.reason)
+    expect(reason).toContain("2 denials in the last 30 minutes")
+    expect(reason).toContain("clears automatically as the window slides")
+    expect(reason).toMatch(/TUI/)
+    expect(reason).toContain("retryCapWindowMinutes")
+    const message = harness.replies[0]!.message!
+    expect(message).toContain("Safer alternatives:")
+    expect(message).toContain("clears automatically")
+    expect(message).toContain("retryCapWindowMinutes")
+  })
+
   test("shadow mode records retry_cap without enforcing", async () => {
     const cache = new SessionApprovalCache()
     const command = "git status"
@@ -1407,6 +1449,13 @@ describe("dispatch — retry cap", () => {
     expect(harness.replies[0]!.reply).toBe("once")
     expect(harness.toasts.some((toast) => /retry_cap/i.test(toast.message))).toBe(true)
     expect(harness.resumes).toHaveLength(0)
+  })
+
+  test("a shadow block-family decision records a denial", async () => {
+    const cache = new SessionApprovalCache()
+    const denyFetch = okFetch(systemOneBody({ destructive: { score: 4, confidence: 0.9 } }))
+    await runWithCache(cache, "shadow", "git status", denyFetch)
+    expect(cache.denialCounts("root1")).toEqual({ consecutive: 1, total: 1 })
   })
 
   test("config overrides are honored", async () => {
@@ -1765,6 +1814,19 @@ describe("dispatch — askTier human mode", () => {
     const cache = new SessionApprovalCache()
     cache.recordDenial("root1")
     const { cache: after } = await runAsk("enforce", "git status", askBody(), { askTier: "human", cache })
+    expect(after.denialCounts("root1")).toEqual({ consecutive: 1, total: 1 })
+  })
+
+  test("a shadow ask-tier decision records nothing in the session counters", async () => {
+    const cache = new SessionApprovalCache()
+    cache.recordDenial("root1")
+    const { cache: after } = await runAsk("shadow", "git status", askBody(), { askTier: "human", cache })
+    expect(after.denialCounts("root1")).toEqual({ consecutive: 1, total: 1 })
+  })
+
+  test("an enforce terminal ask-tier deny still records a denial", async () => {
+    const cache = new SessionApprovalCache()
+    const { cache: after } = await runAsk("enforce", "git status", askBody(), { askTier: "terminal", cache })
     expect(after.denialCounts("root1")).toEqual({ consecutive: 1, total: 1 })
   })
 

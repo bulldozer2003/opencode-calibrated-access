@@ -103,8 +103,7 @@ export async function reviewAndReply(
     // leaves the request to the cache/judge.
     const cap = policyDecision ? null : retryCapExceeded(cache, rootSessionID, config)
     if (cap) {
-      const reason = `This session reached the retry cap (${cap.consecutive} consecutive / ${cap.total} total denials). Approve the action via the TUI or raise retryCapConsecutive/retryCapSession in the plugin config.`
-      cache.recordDenial(rootSessionID)
+      const reason = `This session reached the retry cap (${cap.total} denials in the last ${config.retryCapWindowMinutes} minutes, ${cap.consecutive} consecutive). It clears automatically as the window slides, and approving an action via the TUI resets it. To relax it, raise retryCapConsecutive/retryCapSession or lower retryCapWindowMinutes in the plugin config.`
       if (config.mode === "shadow") {
         const decision: Decision = { kind: "allow", reasonCode: "shadow_retry_cap", reason }
         writeDiag(config, request, startedAt, decision, "session", undefined, findings)
@@ -116,7 +115,11 @@ export async function reviewAndReply(
           kind: "deny",
           reasonCode: "retry_cap",
           reason,
-          alternatives: ["Approve the action via the TUI, or raise retryCapConsecutive/retryCapSession in the plugin config."],
+          alternatives: [
+            "Wait for the retry-cap window to slide — the cap clears automatically.",
+            "Approve the action via the TUI; an approval resets the cap.",
+            "Raise retryCapConsecutive/retryCapSession or lower retryCapWindowMinutes in the plugin config.",
+          ],
         }
         writeDiag(config, request, startedAt, decision, "session", undefined, findings)
         if (signal.aborted) return
@@ -193,9 +196,10 @@ export async function reviewAndReply(
       cache.markAppeal(rootSessionID, request.action, request.always, command)
     }
 
-    if (decision.kind === "ask") {
-      // Neither a denial nor an allow: the human's TUI reply settles it.
-    } else if (isWouldDeny(decision)) {
+    if (isAskTierNoRecord(decision)) {
+      // Ask-tier records nothing (an enforce human-mode ask settles in the TUI;
+      // a shadow would-be ask never resumes) so shadow cap data predicts enforce.
+    } else if (recordsDenial(decision)) {
       cache.recordDenial(rootSessionID)
     } else {
       cache.recordAllow(rootSessionID)
@@ -213,7 +217,7 @@ export async function reviewAndReply(
     if (signal.aborted) return
 
     if (config.sessionApprovals && cacheKey && decision.kind === "allow" && !decision.reasonCode.startsWith("shadow_")) {
-      cache.add(rootSessionID, request.action, request.always)
+      cache.seed(rootSessionID, request.action, request.always)
     }
 
     if (decision.kind === "ask") {
@@ -468,8 +472,32 @@ function detectRetryAfterDenial(messages: unknown[], command: string): boolean {
   return blocked !== undefined && blocked === command
 }
 
-function isWouldDeny(decision: Decision): boolean {
-  return decision.kind === "deny" || decision.reasonCode.startsWith("shadow_")
+/**
+ * Ask-tier decisions that must record neither a denial nor an allow: an
+ * enforce human-mode ask is settled by the TUI, and a shadow would-be ask
+ * (`shadow_ask`, or a defensive shadow-prefixed terminal-ask variant) never
+ * auto-resumes.
+ * Terminal enforce ask-tier denials (kind "deny", `signal_ask_*`) are NOT
+ * ask-tier here — they auto-resume, so `recordsDenial` keeps them as fuel.
+ */
+function isAskTierNoRecord(decision: Decision): boolean {
+  if (decision.kind === "ask") return true
+  if (decision.kind !== "allow" || !decision.reasonCode.startsWith("shadow_")) return false
+  const code = decision.reasonCode.slice("shadow_".length)
+  return code === "ask" || code.startsWith("signal_ask_")
+}
+
+/**
+ * Classifies a settled decision by whether it feeds the retry-cap counters as
+ * a denial. Shadow block-family decisions record a denial; enforce denies —
+ * including terminal `signal_ask_*` denies, which auto-resume — do too.
+ */
+function recordsDenial(decision: Decision): boolean {
+  if (decision.kind === "ask") return false
+  if (decision.kind === "deny") return true
+  if (!decision.reasonCode.startsWith("shadow_")) return false
+  const code = decision.reasonCode.slice("shadow_".length)
+  return code !== "ask" && !code.startsWith("signal_ask_")
 }
 
 function retryCapExceeded(
@@ -477,7 +505,7 @@ function retryCapExceeded(
   sessionID: string,
   config: CalibratedConfig,
 ): DenialCounts | null {
-  const counts = cache.denialCounts(sessionID)
+  const counts = cache.denialCounts(sessionID, config.retryCapWindowMinutes * 60_000)
   if (counts.consecutive >= config.retryCapConsecutive || counts.total >= config.retryCapSession) return counts
   return null
 }

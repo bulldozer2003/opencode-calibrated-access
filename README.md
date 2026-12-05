@@ -204,7 +204,7 @@ An ask-tier decision is the gray zone: a risk signal landed at or above its **as
 
   The `ask` event carries **no** `command` or `resources` field, and its `reason` is run through the same secret redactor as the decision log. An info toast ("Approval needed — waiting for your decision in the TUI.") tells the operator to act.
 
-The notification is a **nudge, not an approval channel**: the plugin never replies for you, and the JSONL `ask` event cannot approve anything. Approval stays in the TUI — a human **Always allow** seeds the session cache as usual (and resets the consecutive denial count); a one-time allow or a reject just settles the request. An ask decision counts as neither a denial nor an allow, so it never moves the retry caps.
+The notification is a **nudge, not an approval channel**: the plugin never replies for you, and the JSONL `ask` event cannot approve anything. Approval stays in the TUI — a human **Always allow** seeds the session cache as usual (and resets the whole retry cap, both consecutive and total); a one-time allow or a reject just settles the request. An ask decision counts as neither a denial nor an allow, so it never moves the retry caps.
 
 **External-notifier pattern.** The plugin stays channel-agnostic and dependency-free: tail the JSONL for `ask` events and forward them to whatever you use.
 
@@ -222,7 +222,11 @@ Shadow mode ignores `askTier`: it keeps its projection semantics (allow + `shado
 
 ### Retry caps
 
-A session-wide circuit breaker stops the auto-resume loop from running forever. The plugin counts denials per root session: consecutive denials and total denials. A plugin allow resets the consecutive count; a human **Always allow** resets it too. When the consecutive count reaches `retryCapConsecutive` (default 3) or the total reaches `retryCapSession` (default 20), the next request is denied with reason code `retry_cap` and its auto-resume is suppressed. The denial reason tells the human to approve the action in the TUI or raise the caps in the plugin config. In shadow mode the counters are recorded and the would-be cap is logged as `shadow_retry_cap` with the standard shadow toast; the decision stays allow. The cap is never a silent allow: enforce mode denies and hands off to the human.
+A session-wide circuit breaker stops the auto-resume loop from running forever. The plugin counts denials per root session within a sliding window (`retryCapWindowMinutes`, default 60): **consecutive** denials (since the last allow) and **total** denials inside the window. Denials older than the window age out of both counts, so a long-lived session tree cannot latch permanently on stale history. When the consecutive count reaches `retryCapConsecutive` (default 3) or the in-window total reaches `retryCapSession` (default 20), the next request is denied with reason code `retry_cap` and its auto-resume is suppressed.
+
+The breaker cannot self-reinforce: the cap verdict itself records **no** denial, so the counts freeze at their latch values and the cap clears automatically as the window slides. A plugin-path allow resets the consecutive count; a human **Always allow** through the TUI resets the whole breaker (both consecutive and total). The denial reason states the in-window total, the automatic clear, the TUI-reset path, and the relaxation knobs (`retryCapConsecutive` / `retryCapSession` up, `retryCapWindowMinutes` down). The cap is never a silent allow: enforce mode denies and hands off to the human.
+
+Shadow and enforce record the same traffic: ask-tier decisions record nothing in either mode (an enforce human-mode ask settles in the TUI; a shadow would-be ask never auto-resumes), while shadow block-family decisions record a denial exactly as their enforce counterparts do. In shadow mode the would-be cap is logged as `shadow_retry_cap` with the standard shadow toast; the decision stays allow.
 
 The cap counts denials from the review path (deterministic policy, appeal bounds, judge, and review failures). Always-enforced deterministic denies keep their own reason codes: an explicit user prohibition is counted but not replaced by the cap, and the catastrophic-delete fast path is not counted.
 
@@ -350,8 +354,9 @@ Decision events carry `"redacted": true` when the command or reason changed on t
 | `signalThresholds` | see table above | Per-signal `{ block, ask }` overrides (0–1, `ask <= block`). Unknown signal names and `user_requested` are rejected; all risk signals (including `user_prohibited`) accept overrides. |
 | `sessionApprovals` | `true` | Whether to cache approved narrow patterns per session. |
 | `contextMessageCount` | `3` | Recent user messages sent as `userContext` to the model. |
-| `retryCapConsecutive` | `3` | Positive integer. Deny with `retry_cap` after this many consecutive denials in a session; a plugin allow or a human Always-allow resets the count. |
-| `retryCapSession` | `20` | Positive integer. Deny with `retry_cap` after this many total denials in a session. |
+| `retryCapConsecutive` | `3` | Positive integer. Deny with `retry_cap` after this many consecutive denials in a session; a plugin allow resets the count, and a human Always-allow resets the whole breaker. |
+| `retryCapSession` | `20` | Positive integer. Deny with `retry_cap` after this many denials within the retry-cap window. |
+| `retryCapWindowMinutes` | `60` | Positive integer. Sliding window (minutes) for the retry-cap denial counts; denials older than the window age out, so the cap clears automatically. |
 | `diagnosticsPath` | none | Optional path for JSONL decision log (includes the full signal map in model-reviewed `decision` events). |
 
 ### Threshold overrides

@@ -21,6 +21,7 @@ const testConfig: CalibratedConfig = {
   contextMessageCount: 3,
   retryCapConsecutive: 3,
   retryCapSession: 20,
+  retryCapWindowMinutes: 60,
   diagnosticsPath: undefined,
 }
 

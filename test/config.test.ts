@@ -214,10 +214,18 @@ describe("parseConfig retry caps", () => {
     expect(config.retryCapSession).toBe(20)
   })
 
+  test("defaults the retry-cap window to 60 minutes", () => {
+    expect(parseConfig({}).retryCapWindowMinutes).toBe(60)
+  })
+
   test("accepts positive integer overrides", () => {
     const config = parseConfig({ retryCapConsecutive: 5, retryCapSession: 50 })
     expect(config.retryCapConsecutive).toBe(5)
     expect(config.retryCapSession).toBe(50)
+  })
+
+  test("accepts a retry-cap window override", () => {
+    expect(parseConfig({ retryCapWindowMinutes: 15 }).retryCapWindowMinutes).toBe(15)
   })
 
   test("rejects non-positive retry caps", () => {
@@ -228,5 +236,12 @@ describe("parseConfig retry caps", () => {
   test("rejects non-integer retry caps", () => {
     expect(() => parseConfig({ retryCapConsecutive: 2.5 })).toThrow(/retryCapConsecutive/)
     expect(() => parseConfig({ retryCapSession: "20" })).toThrow(/retryCapSession/)
+  })
+
+  test("rejects a non-positive, non-integer, or non-numeric retry-cap window", () => {
+    expect(() => parseConfig({ retryCapWindowMinutes: 0 })).toThrow(/retryCapWindowMinutes/)
+    expect(() => parseConfig({ retryCapWindowMinutes: -1 })).toThrow(/retryCapWindowMinutes/)
+    expect(() => parseConfig({ retryCapWindowMinutes: 2.5 })).toThrow(/retryCapWindowMinutes/)
+    expect(() => parseConfig({ retryCapWindowMinutes: "60" })).toThrow(/retryCapWindowMinutes/)
   })
 })
