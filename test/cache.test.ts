@@ -77,6 +77,23 @@ describe("SessionApprovalCache denial counters", () => {
     expect(cache.denialCounts("ses_root")).toEqual({ consecutive: 2, total: 2 })
   })
 
+  test("denials age out of the sliding window for both consecutive and total", () => {
+    const cache = new SessionApprovalCache()
+    const base = 1_700_000_000_000
+    cache.recordDenial("ses_root", base - 121 * 60_000)
+    cache.recordDenial("ses_root", base - 120 * 60_000)
+    cache.recordDenial("ses_root", base - 30 * 60_000)
+    expect(cache.denialCounts("ses_root", 60 * 60_000, base)).toEqual({ consecutive: 1, total: 1 })
+  })
+
+  test("a wider window keeps older denials that a narrower one drops", () => {
+    const cache = new SessionApprovalCache()
+    const base = 1_700_000_000_000
+    cache.recordDenial("ses_root", base - 90 * 60_000)
+    expect(cache.denialCounts("ses_root", 120 * 60_000, base)).toEqual({ consecutive: 1, total: 1 })
+    expect(cache.denialCounts("ses_root", 60 * 60_000, base)).toEqual({ consecutive: 0, total: 0 })
+  })
+
   test("an allow resets consecutive but keeps total", () => {
     const cache = new SessionApprovalCache()
     cache.recordDenial("ses_root")
@@ -87,11 +104,11 @@ describe("SessionApprovalCache denial counters", () => {
     expect(cache.denialCounts("ses_root")).toEqual({ consecutive: 1, total: 3 })
   })
 
-  test("adding an approval resets consecutive", () => {
+  test("adding a TUI approval resets consecutive and total", () => {
     const cache = new SessionApprovalCache()
     cache.recordDenial("ses_root")
     cache.add("ses_root", "bash", ["git status"])
-    expect(cache.denialCounts("ses_root")).toEqual({ consecutive: 0, total: 1 })
+    expect(cache.denialCounts("ses_root")).toEqual({ consecutive: 0, total: 0 })
   })
 
   test("counters are per session", () => {

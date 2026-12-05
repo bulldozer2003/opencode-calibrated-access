@@ -1,0 +1,3 @@
+# Iteration log — SCOPE-50a1c9e2 (retry-cap circuit breaker fix, #50)
+
+- windowed-total-cache (2026-12-05): denial timestamps pruned by a sliding window; both consecutive and total derived from the pruned list; TUI add clears the whole entry, judge recordAllow resets consecutive via lastAllowAt; updated the old latch test; +2 tests.
