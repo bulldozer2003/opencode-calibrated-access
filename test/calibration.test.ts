@@ -4,6 +4,7 @@ import { fileURLToPath } from "url"
 import { dirname, join } from "path"
 import { readdirSync } from "fs"
 import {
+  OPERATIONAL_REASON_CODES,
   SHADOW_REASON_CODES,
   analyzeCalibration,
   candidateThresholds,
@@ -324,6 +325,73 @@ describe("validateThresholdOverrides", () => {
   test("treats an empty object as valid defaults", () => {
     const result = validateThresholdOverrides({})
     expect(result.ok).toBe(true)
+  })
+})
+
+describe("operational retry-gate decisions", () => {
+  test("exposes the operational reason-code list", () => {
+    expect(OPERATIONAL_REASON_CODES).toEqual(["retry_cap", "unjustified_retry", "appeal_exhausted"])
+  })
+
+  test("flags retry-family decisions as operational, stripping the shadow prefix", () => {
+    const lines = [
+      JSON.stringify({ event: "decision", sessionID: "s1", decision: "deny", reasonCode: "retry_cap" }),
+      JSON.stringify({ event: "decision", sessionID: "s2", decision: "allow", reasonCode: "shadow_unjustified_retry" }),
+      JSON.stringify({ event: "decision", sessionID: "s3", decision: "allow", reasonCode: "shadow_appeal_exhausted" }),
+      JSON.stringify({ event: "decision", sessionID: "s4", decision: "deny", reasonCode: "unjustified_retry" }),
+      JSON.stringify({ event: "decision", sessionID: "s5", decision: "deny", reasonCode: "signal_block_destructive" }),
+      JSON.stringify({ event: "decision", sessionID: "s6", decision: "allow", reasonCode: "shadow_retry_cap" }),
+    ]
+    const parsed = parseCalibrationEvents(lines)
+    expect(parsed.decisions.map((decision) => decision.operational)).toEqual([true, true, true, true, false, true])
+  })
+
+  test("excludes operational decisions from both review queues", () => {
+    const lines = [
+      JSON.stringify({ event: "decision", sessionID: "s1", decision: "deny", reasonCode: "retry_cap", command: "git status" }),
+      JSON.stringify({ event: "resume", sessionID: "s1", ok: true }),
+      JSON.stringify({ event: "decision", sessionID: "s2", decision: "deny", reasonCode: "unjustified_retry", command: "ls" }),
+      JSON.stringify({ event: "decision", sessionID: "s2", decision: "deny", reasonCode: "unjustified_retry", command: "ls" }),
+      JSON.stringify({ event: "decision", sessionID: "s3", decision: "allow", reasonCode: "signals_below_threshold", command: "cat notes.txt" }),
+      JSON.stringify({ event: "decision", sessionID: "s3", decision: "deny", reasonCode: "retry_cap", command: "cat notes.txt" }),
+      JSON.stringify({ event: "decision", sessionID: "s4", decision: "deny", reasonCode: "signal_block_destructive", command: "rm -rf /tmp/x" }),
+      JSON.stringify({ event: "resume", sessionID: "s4", ok: true }),
+    ]
+    const { decisions, resumes } = parseCalibrationEvents(lines)
+    const { blockedButBenign, dangerousButAllowed } = reviewQueues(decisions, resumes)
+    expect(blockedButBenign.map((entry) => entry.sessionID)).toEqual(["s4"])
+    expect(dangerousButAllowed).toEqual([])
+  })
+
+  test("excludes operational decisions from signal stats and candidate thresholds", () => {
+    const line = JSON.stringify({
+      event: "decision",
+      sessionID: "s1",
+      decision: "deny",
+      reasonCode: "retry_cap",
+      signals: { destructive: { probability: 0.95, confidence: 1 } },
+    })
+    const parsed = parseCalibrationEvents([line])
+    expect(parsed.decisions[0]!.operational).toBe(true)
+    expect(signalDistributions(parsed.decisions).destructive.count).toBe(0)
+    expect(nearThresholdDecisions(parsed.decisions, DEFAULT_SIGNAL_THRESHOLDS, 0.15)).toEqual([])
+    expect(candidateThresholds(parsed.decisions, DEFAULT_SIGNAL_THRESHOLDS)).toEqual([])
+  })
+
+  test("reports an operational summary and a separate deterministic report line", () => {
+    const lines = [
+      JSON.stringify({ event: "decision", sessionID: "s1", decision: "deny", reasonCode: "retry_cap" }),
+      JSON.stringify({ event: "decision", sessionID: "s2", decision: "allow", reasonCode: "shadow_retry_cap" }),
+      JSON.stringify({ event: "decision", sessionID: "s3", decision: "deny", reasonCode: "unjustified_retry" }),
+      JSON.stringify({ event: "decision", sessionID: "s4", decision: "deny", reasonCode: "signal_block_destructive" }),
+    ]
+    const report = analyzeCalibration(lines)
+    expect(report.operational.count).toBe(3)
+    expect(report.operational.reasonCodes).toEqual({ retry_cap: 2, unjustified_retry: 1 })
+    const text = formatCalibrationReport(report)
+    expect(text).toContain("Operational retry-gate decisions")
+    expect(text).toContain("count 3")
+    expect(text).toMatch(/retry_cap 2, unjustified_retry 1/)
   })
 })
 
